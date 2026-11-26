@@ -1,0 +1,3704 @@
+if shared.argon then
+	pcall(function()
+		shared.argon:Unload()
+	end)
+end
+
+local Players          = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService     = game:GetService("TweenService")
+local HttpService      = game:GetService("HttpService")
+local TextService      = game:GetService("TextService")
+local CoreGui          = game:GetService("CoreGui")
+local Workspace        = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+
+local cloneref   = (getfenv() :: any).cloneref
+local gethui     = (getfenv() :: any).gethui
+local isfile     = (getfenv() :: any).isfile
+local isfolder   = (getfenv() :: any).isfolder
+local makefolder = (getfenv() :: any).makefolder
+local writefile  = (getfenv() :: any).writefile
+local readfile   = (getfenv() :: any).readfile
+local listfiles  = (getfenv() :: any).listfiles
+
+local HasFileSystem = (
+	type(isfile) == "function"
+	and type(isfolder) == "function"
+	and type(makefolder) == "function"
+	and type(writefile) == "function"
+	and type(readfile) == "function"
+)
+
+local function ResolveHostParent(): Instance
+	local ok, target = pcall(function()
+		if type(gethui) == "function" then
+			return gethui()
+		end
+		return type(cloneref) == "function" and cloneref(CoreGui) or CoreGui
+	end)
+	if ok and target then
+		return target
+	end
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function IsPointerDown(input: InputObject): boolean
+	return input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch
+end
+
+local function IsPointerMove(input: InputObject): boolean
+	return input.UserInputType == Enum.UserInputType.MouseMovement
+		or input.UserInputType == Enum.UserInputType.Touch
+end
+
+export type ThemeTable = {
+	Accent: Color3,
+	AccentDark: Color3,
+	WindowBg: Color3,
+	HeaderBg: Color3,
+	GroupBg: Color3,
+	ElementBg: Color3,
+	ElementHover: Color3,
+	BorderOuter: Color3,
+	BorderInner: Color3,
+	BorderGroup: Color3,
+	TextPrimary: Color3,
+	TextSecondary: Color3,
+	TextMuted: Color3,
+	Danger: Color3,
+	Success: Color3,
+	Warning: Color3,
+}
+
+export type NotificationAnchor =
+	"TopRight"
+	| "TopLeft"
+	| "BottomRight"
+	| "BottomLeft"
+	| "TopCenter"
+	| "BottomCenter"
+
+export type SettingsSectionConfig = {
+	IncludeInterface: boolean?,
+	IncludeConfig: boolean?,
+	InterfaceTitle: string?,
+	InterfaceSide: string?,
+	ConfigTitle: string?,
+	ConfigSide: string?,
+	ThemePreset: boolean?,
+	AccentColor: boolean?,
+	NotificationPosition: boolean?,
+	UIScale: boolean?,
+	MenuKeybind: boolean?,
+	UnloadButton: boolean?,
+}
+
+local DefaultTheme: ThemeTable = {
+	Accent        = Color3.fromRGB(148, 136, 198),
+	AccentDark    = Color3.fromRGB(98, 88, 142),
+	WindowBg      = Color3.fromRGB(11, 11, 13),
+	HeaderBg      = Color3.fromRGB(15, 15, 18),
+	GroupBg       = Color3.fromRGB(16, 16, 20),
+	ElementBg     = Color3.fromRGB(22, 22, 27),
+	ElementHover  = Color3.fromRGB(30, 30, 37),
+	BorderOuter   = Color3.fromRGB(4, 4, 5),
+	BorderInner   = Color3.fromRGB(36, 36, 44),
+	BorderGroup   = Color3.fromRGB(34, 34, 42),
+	TextPrimary   = Color3.fromRGB(215, 215, 224),
+	TextSecondary = Color3.fromRGB(150, 150, 162),
+	TextMuted     = Color3.fromRGB(102, 102, 114),
+	Danger        = Color3.fromRGB(212, 82, 82),
+	Success       = Color3.fromRGB(108, 196, 130),
+	Warning       = Color3.fromRGB(218, 174, 88),
+}
+
+local ThemePresets: { [string]: ThemeTable } = {
+	Argon = DefaultTheme,
+	Crimson = {
+		Accent        = Color3.fromRGB(204, 78, 92),
+		AccentDark    = Color3.fromRGB(132, 42, 54),
+		WindowBg      = Color3.fromRGB(11, 10, 12),
+		HeaderBg      = Color3.fromRGB(16, 14, 17),
+		GroupBg       = Color3.fromRGB(17, 15, 19),
+		ElementBg     = Color3.fromRGB(24, 21, 26),
+		ElementHover  = Color3.fromRGB(34, 29, 36),
+		BorderOuter   = Color3.fromRGB(4, 4, 5),
+		BorderInner   = Color3.fromRGB(40, 34, 42),
+		BorderGroup   = Color3.fromRGB(38, 32, 40),
+		TextPrimary   = Color3.fromRGB(224, 216, 220),
+		TextSecondary = Color3.fromRGB(158, 148, 154),
+		TextMuted     = Color3.fromRGB(108, 98, 104),
+		Danger        = Color3.fromRGB(220, 75, 75),
+		Success       = Color3.fromRGB(108, 196, 130),
+		Warning       = Color3.fromRGB(218, 174, 88),
+	},
+	Emerald = {
+		Accent        = Color3.fromRGB(104, 184, 146),
+		AccentDark    = Color3.fromRGB(58, 118, 88),
+		WindowBg      = Color3.fromRGB(10, 12, 11),
+		HeaderBg      = Color3.fromRGB(14, 17, 16),
+		GroupBg       = Color3.fromRGB(15, 19, 18),
+		ElementBg     = Color3.fromRGB(21, 26, 24),
+		ElementHover  = Color3.fromRGB(28, 36, 33),
+		BorderOuter   = Color3.fromRGB(4, 5, 4),
+		BorderInner   = Color3.fromRGB(34, 42, 38),
+		BorderGroup   = Color3.fromRGB(32, 40, 36),
+		TextPrimary   = Color3.fromRGB(216, 226, 220),
+		TextSecondary = Color3.fromRGB(148, 160, 154),
+		TextMuted     = Color3.fromRGB(98, 110, 104),
+		Danger        = Color3.fromRGB(212, 82, 82),
+		Success       = Color3.fromRGB(104, 184, 146),
+		Warning       = Color3.fromRGB(218, 174, 88),
+	},
+	Ice = {
+		Accent        = Color3.fromRGB(122, 176, 218),
+		AccentDark    = Color3.fromRGB(72, 114, 152),
+		WindowBg      = Color3.fromRGB(10, 11, 14),
+		HeaderBg      = Color3.fromRGB(14, 16, 20),
+		GroupBg       = Color3.fromRGB(15, 18, 22),
+		ElementBg     = Color3.fromRGB(21, 25, 31),
+		ElementHover  = Color3.fromRGB(29, 34, 42),
+		BorderOuter   = Color3.fromRGB(4, 4, 6),
+		BorderInner   = Color3.fromRGB(35, 40, 50),
+		BorderGroup   = Color3.fromRGB(33, 38, 48),
+		TextPrimary   = Color3.fromRGB(218, 224, 232),
+		TextSecondary = Color3.fromRGB(148, 156, 168),
+		TextMuted     = Color3.fromRGB(98, 106, 118),
+		Danger        = Color3.fromRGB(212, 82, 82),
+		Success       = Color3.fromRGB(108, 196, 130),
+		Warning       = Color3.fromRGB(218, 174, 88),
+	},
+}
+
+local function CloneTheme(src: ThemeTable): ThemeTable
+	local copy = {} :: any
+	for k, v in pairs(src) do
+		copy[k] = v
+	end
+	return copy
+end
+
+local argon = {
+	Version              = "1.5.0",
+	Theme                = CloneTheme(DefaultTheme),
+	Presets              = ThemePresets,
+	Flags                = {} :: { [string]: any },
+	Items                = {} :: { [string]: any },
+	Connections          = {} :: { RBXScriptConnection },
+	ThemeHooks           = {} :: { () -> () },
+	ScaleHooks           = {} :: { (newScale: number, oldScale: number, instant: boolean?) -> () },
+	OpenPopups           = {} :: { () -> () },
+	IsBindingKey         = false,
+	Unloaded             = false,
+	Folder               = "argon",
+	Font                 = Enum.Font.Code,
+	Scale                = 1,
+	AutoScale            = true,
+	NotificationPosition = "TopRight" :: NotificationAnchor,
+}
+
+local function TrackConnection(conn: RBXScriptConnection): RBXScriptConnection
+	table.insert(argon.Connections, conn)
+	return conn
+end
+
+local function OnThemeChanged(fn: () -> ())
+	table.insert(argon.ThemeHooks, fn)
+end
+
+local function Tween(instance: Instance, duration: number, props: { [string]: any }, style: Enum.EasingStyle?)
+	local info = TweenInfo.new(duration, style or Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+	local tw = TweenService:Create(instance, info, props)
+	tw:Play()
+	return tw
+end
+
+local function Create(className: string, props: { [string]: any }, children: { Instance }?): any
+	local inst = Instance.new(className)
+	for k, v in pairs(props) do
+		if k ~= "Parent" then
+			(inst :: any)[k] = v
+		end
+	end
+	if children then
+		for _, child in ipairs(children) do
+			child.Parent = inst
+		end
+	end
+	if props.Parent then
+		inst.Parent = props.Parent
+	end
+	return inst
+end
+
+local function ApplyCrispBorder(parent: GuiObject, themeKey: string, outerBlack: boolean?): UIStroke
+	if outerBlack then
+		Create("Frame", {
+			Name = "OuterBlackBorder",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(-1, -1),
+			Size = UDim2.new(1, 2, 1, 2),
+			ZIndex = parent.ZIndex,
+			Parent = parent,
+		}, {
+			Create("UIStroke", {
+				Color = argon.Theme.BorderOuter,
+				Thickness = 1,
+				ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			}),
+		})
+	end
+
+	local stroke = Create("UIStroke", {
+		Color = (argon.Theme :: any)[themeKey] or argon.Theme.BorderInner,
+		Thickness = 1,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Parent = parent,
+	})
+
+	OnThemeChanged(function()
+		if stroke.Parent then
+			stroke.Color = (argon.Theme :: any)[themeKey] or argon.Theme.BorderInner
+		end
+	end)
+
+	return stroke
+end
+
+local function ApplyVerticalBevel(parent: GuiObject, topColor: Color3, bottomColor: Color3): UIGradient
+	return Create("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, topColor),
+			ColorSequenceKeypoint.new(1, bottomColor),
+		}),
+		Parent = parent,
+	})
+end
+
+local function DarkenColor(c: Color3, factor: number): Color3
+	return Color3.new(
+		math.clamp(c.R * factor, 0, 1),
+		math.clamp(c.G * factor, 0, 1),
+		math.clamp(c.B * factor, 0, 1)
+	)
+end
+
+local function MeasureText(text: string, size: number, font: Enum.Font): Vector2
+	return TextService:GetTextSize(text, size, font, Vector2.new(2000, 2000))
+end
+
+local function FormatKeyName(input: Enum.KeyCode | Enum.UserInputType | nil): string
+	if not input then
+		return "None"
+	end
+	if input.EnumType == Enum.KeyCode then
+		local name = input.Name
+		local shortMap = {
+			RightShift   = "RShift",
+			LeftShift    = "LShift",
+			RightControl = "RCtrl",
+			LeftControl  = "LCtrl",
+			RightAlt     = "RAlt",
+			LeftAlt      = "LAlt",
+			Backspace    = "Back",
+			Insert       = "Ins",
+			Delete       = "Del",
+			PageUp       = "PgUp",
+			PageDown     = "PgDn",
+		}
+		return shortMap[name] or name
+	elseif input.EnumType == Enum.UserInputType then
+		local mouseMap = {
+			MouseButton1 = "MB1",
+			MouseButton2 = "MB2",
+			MouseButton3 = "MB3",
+		}
+		return mouseMap[input.Name] or input.Name
+	end
+	return tostring(input)
+end
+
+local function ColorToHex(c: Color3): string
+	return string.format(
+		"#%02X%02X%02X",
+		math.round(c.R * 255),
+		math.round(c.G * 255),
+		math.round(c.B * 255)
+	)
+end
+
+local function HexToColor(hex: string): Color3?
+	local cleaned = hex:gsub("#", ""):gsub("%s+", "")
+	if #cleaned ~= 6 then
+		return nil
+	end
+	local r = tonumber(cleaned:sub(1, 2), 16)
+	local g = tonumber(cleaned:sub(3, 4), 16)
+	local b = tonumber(cleaned:sub(5, 6), 16)
+	if not (r and g and b) then
+		return nil
+	end
+	return Color3.fromRGB(r, g, b)
+end
+
+local ScreenGui = Create("ScreenGui", {
+	Name = "argon_Host",
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	IgnoreGuiInset = true,
+	DisplayOrder = 999999,
+	Parent = ResolveHostParent(),
+})
+
+local function GetRawViewport(): Vector2
+	local raw = ScreenGui.AbsoluteSize
+	if raw.X <= 10 or raw.Y <= 10 then
+		local cam = Workspace.CurrentCamera
+		raw = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	end
+	return raw
+end
+
+local function ScreenRect(guiObj: GuiObject): (Vector2, Vector2)
+	local p = guiObj.AbsolutePosition - ScreenGui.AbsolutePosition
+	local sz = guiObj.AbsoluteSize
+	return p, sz
+end
+
+local PopupOverlay = Create("Frame", {
+	Name = "PopupLayer",
+	BackgroundTransparency = 1,
+	Size = UDim2.fromScale(1, 1),
+	ZIndex = 500,
+	Parent = ScreenGui,
+})
+
+local PopupScale = Create("UIScale", {
+	Scale = 1,
+	Parent = PopupOverlay,
+})
+
+local PopupDismissBackdrop = Create("TextButton", {
+	Name = "PopupDismissBackdrop",
+	AutoButtonColor = false,
+	BackgroundTransparency = 1,
+	Size = UDim2.fromScale(2, 2),
+	Position = UDim2.fromScale(-0.5, -0.5),
+	Text = "",
+	Visible = false,
+	ZIndex = 501,
+	Parent = PopupOverlay,
+})
+
+local function CloseAllPopups(exceptFn: (() -> ())?)
+	for _, closeFn in ipairs(argon.OpenPopups) do
+		if closeFn ~= exceptFn then
+			pcall(closeFn)
+		end
+	end
+	table.clear(argon.OpenPopups)
+	if exceptFn then
+		table.insert(argon.OpenPopups, exceptFn)
+		PopupDismissBackdrop.Visible = true
+	else
+		PopupDismissBackdrop.Visible = false
+	end
+end
+
+TrackConnection(PopupDismissBackdrop.MouseButton1Click:Connect(function()
+	CloseAllPopups()
+end))
+
+TrackConnection(PopupDismissBackdrop.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton2 then
+		CloseAllPopups()
+	end
+end))
+
+TrackConnection(UserInputService.InputBegan:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.Escape and #argon.OpenPopups > 0 then
+		CloseAllPopups()
+	end
+end))
+
+type NotificationStackSpec = {
+	Container: Frame,
+	SlideOffset: UDim2,
+}
+
+local NotificationStacks: { [string]: NotificationStackSpec } = {}
+
+local function BuildNotificationStack(
+	key: string,
+	anchor: Vector2,
+	pos: UDim2,
+	hAlign: Enum.HorizontalAlignment,
+	vAlign: Enum.VerticalAlignment,
+	slideOffset: UDim2
+)
+	local frame = Create("Frame", {
+		Name = "NotificationStack_" .. key,
+		BackgroundTransparency = 1,
+		AnchorPoint = anchor,
+		Position = pos,
+		Size = UDim2.fromOffset(270, 560),
+		ZIndex = 800,
+		Parent = ScreenGui,
+	}, {
+		Create("UIListLayout", {
+			Padding = UDim.new(0, 6),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			HorizontalAlignment = hAlign,
+			VerticalAlignment = vAlign,
+		}),
+	})
+	NotificationStacks[key] = {
+		Container = frame,
+		SlideOffset = slideOffset,
+	}
+end
+
+BuildNotificationStack(
+	"TopRight",
+	Vector2.new(1, 0),
+	UDim2.new(1, -14, 0, 14),
+	Enum.HorizontalAlignment.Right,
+	Enum.VerticalAlignment.Top,
+	UDim2.fromOffset(290, 0)
+)
+
+BuildNotificationStack(
+	"TopLeft",
+	Vector2.new(0, 0),
+	UDim2.new(0, 14, 0, 14),
+	Enum.HorizontalAlignment.Left,
+	Enum.VerticalAlignment.Top,
+	UDim2.fromOffset(-290, 0)
+)
+
+BuildNotificationStack(
+	"BottomRight",
+	Vector2.new(1, 1),
+	UDim2.new(1, -14, 1, -14),
+	Enum.HorizontalAlignment.Right,
+	Enum.VerticalAlignment.Bottom,
+	UDim2.fromOffset(290, 0)
+)
+
+BuildNotificationStack(
+	"BottomLeft",
+	Vector2.new(0, 1),
+	UDim2.new(0, 14, 1, -14),
+	Enum.HorizontalAlignment.Left,
+	Enum.VerticalAlignment.Bottom,
+	UDim2.fromOffset(-290, 0)
+)
+
+BuildNotificationStack(
+	"TopCenter",
+	Vector2.new(0.5, 0),
+	UDim2.new(0.5, 0, 0, 14),
+	Enum.HorizontalAlignment.Center,
+	Enum.VerticalAlignment.Top,
+	UDim2.fromOffset(0, -80)
+)
+
+BuildNotificationStack(
+	"BottomCenter",
+	Vector2.new(0.5, 1),
+	UDim2.new(0.5, 0, 1, -14),
+	Enum.HorizontalAlignment.Center,
+	Enum.VerticalAlignment.Bottom,
+	UDim2.fromOffset(0, 80)
+)
+
+local PositionAliases: { [string]: NotificationAnchor } = {
+	topright     = "TopRight",
+	tr           = "TopRight",
+	right        = "TopRight",
+	topleft      = "TopLeft",
+	tl           = "TopLeft",
+	left         = "TopLeft",
+	bottomright  = "BottomRight",
+	br           = "BottomRight",
+	bottomleft   = "BottomLeft",
+	bl           = "BottomLeft",
+	topcenter    = "TopCenter",
+	tc           = "TopCenter",
+	top          = "TopCenter",
+	bottomcenter = "BottomCenter",
+	bc           = "BottomCenter",
+	bottom       = "BottomCenter",
+}
+
+local function NormalizeNotificationPosition(rawPos: string?): NotificationAnchor
+	if type(rawPos) ~= "string" or rawPos == "" then
+		return argon.NotificationPosition
+	end
+	local key = rawPos:lower():gsub("[%s_%-]", "")
+	return PositionAliases[key] or argon.NotificationPosition
+end
+
+function argon:SetNotificationPosition(position: NotificationAnchor | string)
+	local resolved = NormalizeNotificationPosition(position)
+	self.NotificationPosition = resolved
+	if self.Items.__argon_notify_pos and self.Flags.__argon_notify_pos ~= resolved then
+		self.Flags.__argon_notify_pos = resolved
+	end
+end
+
+local ModalBackdrop = Create("TextButton", {
+	Name = "ModalLayer",
+	BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+	BackgroundTransparency = 1,
+	AutoButtonColor = false,
+	Text = "",
+	Size = UDim2.fromScale(1, 1),
+	Visible = false,
+	ZIndex = 900,
+	Parent = ScreenGui,
+})
+
+function argon:SetScale(scale: number, instant: boolean?)
+	local oldScale = self.Scale
+	local clamped = math.clamp(scale, 0.55, 1.5)
+	self.Scale = clamped
+	if instant then
+		PopupScale.Scale = clamped
+	else
+		Tween(PopupScale, 0.14, { Scale = clamped }, Enum.EasingStyle.Sine)
+	end
+	for _, fn in ipairs(self.ScaleHooks) do
+		pcall(fn, clamped, oldScale, instant)
+	end
+end
+
+function argon:SetTheme(themeOverrides: { [string]: Color3 } | string)
+	local source: any = themeOverrides
+	if type(themeOverrides) == "string" then
+		source = ThemePresets[themeOverrides] or DefaultTheme
+	end
+	if type(source) == "table" then
+		for k, v in pairs(source) do
+			if typeof(v) == "Color3" then
+				(self.Theme :: any)[k] = v
+			end
+		end
+	end
+	for _, hook in ipairs(self.ThemeHooks) do
+		pcall(hook)
+	end
+end
+
+function argon:GetConfigJSON(): string
+	local payload = {}
+	for flag, item in pairs(self.Items) do
+		local val = item:GetValue()
+		if typeof(val) == "Color3" then
+			payload[flag] = { __type = "Color3", hex = ColorToHex(val), alpha = item.Alpha or 0 }
+		elseif typeof(val) == "EnumItem" then
+			payload[flag] = { __type = "EnumItem", enumType = tostring(val.EnumType), name = val.Name }
+		else
+			payload[flag] = val
+		end
+	end
+	return HttpService:JSONEncode(payload)
+end
+
+function argon:LoadConfigJSON(jsonStr: string): (boolean, string?)
+	local ok, decoded = pcall(function()
+		return HttpService:JSONDecode(jsonStr)
+	end)
+	if not ok or type(decoded) ~= "table" then
+		return false, "Invalid JSON payload"
+	end
+
+	for flag, raw in pairs(decoded) do
+		local item = self.Items[flag]
+		if item and type(item.SetValue) == "function" then
+			if type(raw) == "table" and raw.__type == "Color3" then
+				local c = HexToColor(raw.hex or "#FFFFFF")
+				if c then
+					item:SetValue(c, raw.alpha or 0)
+				end
+			elseif type(raw) == "table" and raw.__type == "EnumItem" then
+				local enumCategory = (Enum :: any)[raw.enumType:gsub("^Enum%.", "")]
+				if enumCategory and enumCategory[raw.name] then
+					item:SetValue(enumCategory[raw.name])
+				end
+			else
+				item:SetValue(raw)
+			end
+		end
+	end
+	return true, nil
+end
+
+function argon:SaveConfig(name: string): (boolean, string?)
+	if not HasFileSystem then
+		return false, "Executor filesystem unavailable"
+	end
+	local clean = name:gsub("[^%w_%-]", "")
+	if clean == "" then
+		return false, "Invalid profile name"
+	end
+	local dir = self.Folder .. "/configs"
+	if not isfolder(self.Folder) then
+		makefolder(self.Folder)
+	end
+	if not isfolder(dir) then
+		makefolder(dir)
+	end
+	writefile(dir .. "/" .. clean .. ".json", self:GetConfigJSON())
+	return true, nil
+end
+
+function argon:LoadConfig(name: string): (boolean, string?)
+	if not HasFileSystem then
+		return false, "Executor filesystem unavailable"
+	end
+	local clean = name:gsub("[^%w_%-]", "")
+	local path = self.Folder .. "/configs/" .. clean .. ".json"
+	if not isfile(path) then
+		return false, "Profile not found: " .. clean
+	end
+	return self:LoadConfigJSON(readfile(path))
+end
+
+function argon:ListConfigs(): { string }
+	if not HasFileSystem or type(listfiles) ~= "function" then
+		return { "default" }
+	end
+	local dir = self.Folder .. "/configs"
+	if not isfolder(dir) then
+		return { "default" }
+	end
+	local out = {}
+	for _, file in ipairs(listfiles(dir)) do
+		local base = file:match("([^/\\]+)%.json$")
+		if base then
+			table.insert(out, base)
+		end
+	end
+	if #out == 0 then
+		table.insert(out, "default")
+	end
+	return out
+end
+
+export type NotifyConfig = {
+	Title: string?,
+	Content: string?,
+	Duration: number?,
+	Color: Color3?,
+	Position: (NotificationAnchor | string)?,
+}
+
+function argon:Notify(cfg: NotifyConfig | string, positionArg: (NotificationAnchor | string)?)
+	local opts: NotifyConfig = type(cfg) == "string"
+			and { Title = "argon", Content = cfg, Position = positionArg }
+		or (cfg :: NotifyConfig)
+
+	local title = opts.Title or "argon"
+	local content = opts.Content or ""
+	local duration = opts.Duration or 4
+	local accentColor = opts.Color or self.Theme.Accent
+	local resolvedPos = NormalizeNotificationPosition(opts.Position or positionArg)
+	local stackSpec = NotificationStacks[resolvedPos] or NotificationStacks.TopRight
+
+	local textBounds = TextService:GetTextSize(content, 12, self.Font, Vector2.new(242, 400))
+	local targetHeight = math.max(46, textBounds.Y + 28)
+
+	local wrapper = Create("Frame", {
+		Name = "ToastWrapper",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(265, 0),
+		ClipsDescendants = false,
+		Parent = stackSpec.Container,
+	})
+
+	local card = Create("Frame", {
+		Name = "ToastCard",
+		BackgroundColor3 = self.Theme.WindowBg,
+		Position = stackSpec.SlideOffset,
+		Size = UDim2.fromOffset(265, targetHeight),
+		ZIndex = 805,
+		Parent = wrapper,
+	})
+	ApplyCrispBorder(card, "BorderGroup", true)
+
+	local topAccent = Create("Frame", {
+		Name = "AccentLine",
+		BackgroundColor3 = accentColor,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 1),
+		ZIndex = 806,
+		Parent = card,
+	})
+
+	local progressBg = Create("Frame", {
+		Name = "ProgressTrack",
+		BackgroundColor3 = self.Theme.ElementBg,
+		BorderSizePixel = 0,
+		Position = UDim2.new(0, 0, 1, -2),
+		Size = UDim2.new(1, 0, 0, 2),
+		ZIndex = 806,
+		Parent = card,
+	})
+
+	local progressFill = Create("Frame", {
+		Name = "ProgressFill",
+		BackgroundColor3 = accentColor,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 1, 0),
+		ZIndex = 807,
+		Parent = progressBg,
+	})
+
+	local titleLabel = Create("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(8, 5),
+		Size = UDim2.new(1, -16, 0, 14),
+		Font = self.Font,
+		Text = title,
+		TextColor3 = self.Theme.TextPrimary,
+		TextSize = 12,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 806,
+		Parent = card,
+	})
+
+	local bodyLabel = Create("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(8, 21),
+		Size = UDim2.new(1, -16, 0, textBounds.Y + 2),
+		Font = self.Font,
+		Text = content,
+		TextColor3 = self.Theme.TextSecondary,
+		TextSize = 12,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		ZIndex = 806,
+		Parent = card,
+	})
+
+	OnThemeChanged(function()
+		if not card.Parent then
+			return
+		end
+		card.BackgroundColor3 = self.Theme.WindowBg
+		titleLabel.TextColor3 = self.Theme.TextPrimary
+		bodyLabel.TextColor3 = self.Theme.TextSecondary
+		if not opts.Color then
+			topAccent.BackgroundColor3 = self.Theme.Accent
+			progressFill.BackgroundColor3 = self.Theme.Accent
+		end
+	end)
+
+	Tween(wrapper, 0.16, { Size = UDim2.fromOffset(265, targetHeight) })
+	Tween(card, 0.18, { Position = UDim2.fromOffset(0, 0) })
+	Tween(progressFill, duration, { Size = UDim2.new(0, 0, 1, 0) })
+
+	local dismissed = false
+	local function Dismiss()
+		if dismissed then
+			return
+		end
+		dismissed = true
+		Tween(card, 0.16, { Position = stackSpec.SlideOffset })
+		task.delay(0.16, function()
+			Tween(wrapper, 0.12, { Size = UDim2.fromOffset(265, 0) })
+			task.delay(0.13, function()
+				if wrapper.Parent then
+					wrapper:Destroy()
+				end
+			end)
+		end)
+	end
+
+	TrackConnection(card.InputBegan:Connect(function(input)
+		if IsPointerDown(input) then
+			Dismiss()
+		end
+	end))
+
+	task.delay(duration, Dismiss)
+end
+
+export type MessageBoxButton = {
+	Text: string,
+	Primary: boolean?,
+	Danger: boolean?,
+	Callback: (() -> ())?,
+}
+
+export type MessageBoxConfig = {
+	Title: string?,
+	Content: string?,
+	Buttons: { MessageBoxButton }?,
+	OnConfirm: (() -> ())?,
+	OnCancel: (() -> ())?,
+}
+
+function argon:MessageBox(cfg: MessageBoxConfig)
+	CloseAllPopups()
+
+	local title = cfg.Title or "Confirmation"
+	local content = cfg.Content or "Are you sure you want to proceed?"
+	local buttons: { MessageBoxButton } = cfg.Buttons or {
+		{ Text = "Confirm", Primary = true, Callback = cfg.OnConfirm },
+		{ Text = "Cancel", Primary = false, Callback = cfg.OnCancel },
+	}
+
+	for _, child in ipairs(ModalBackdrop:GetChildren()) do
+		child:Destroy()
+	end
+
+	ModalBackdrop.Visible = true
+	ModalBackdrop.BackgroundTransparency = 1
+	Tween(ModalBackdrop, 0.15, { BackgroundTransparency = 0.45 })
+
+	local vp = GetRawViewport()
+	local boxWidth = math.min(324, vp.X - 24)
+	local textBounds = TextService:GetTextSize(content, 12, self.Font, Vector2.new(boxWidth - 28, 300))
+	local boxHeight = math.max(118, textBounds.Y + 76)
+
+	local dialog = Create("Frame", {
+		Name = "MessageBox",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = self.Theme.WindowBg,
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(boxWidth, boxHeight),
+		ZIndex = 910,
+		Parent = ModalBackdrop,
+	})
+	ApplyCrispBorder(dialog, "BorderGroup", true)
+
+	local header = Create("Frame", {
+		BackgroundColor3 = self.Theme.HeaderBg,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 24),
+		ZIndex = 911,
+		Parent = dialog,
+	})
+
+	Create("Frame", {
+		BackgroundColor3 = self.Theme.Accent,
+		BorderSizePixel = 0,
+		Position = UDim2.new(0, 0, 1, 0),
+		Size = UDim2.new(1, 0, 0, 1),
+		ZIndex = 912,
+		Parent = header,
+	})
+
+	Create("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(9, 0),
+		Size = UDim2.new(1, -18, 1, 0),
+		Font = self.Font,
+		Text = title,
+		TextColor3 = self.Theme.TextPrimary,
+		TextSize = 12,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 912,
+		Parent = header,
+	})
+
+	Create("TextLabel", {
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(12, 34),
+		Size = UDim2.new(1, -24, 0, textBounds.Y + 4),
+		Font = self.Font,
+		Text = content,
+		TextColor3 = self.Theme.TextSecondary,
+		TextSize = 12,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		ZIndex = 912,
+		Parent = dialog,
+	})
+
+	local btnRow = Create("Frame", {
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 12, 1, -10),
+		Size = UDim2.new(1, -24, 0, 22),
+		ZIndex = 912,
+		Parent = dialog,
+	}, {
+		Create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Right,
+			Padding = UDim.new(0, 8),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
+	})
+
+	local closed = false
+	local function CloseDialog()
+		if closed then
+			return
+		end
+		closed = true
+		Tween(ModalBackdrop, 0.12, { BackgroundTransparency = 1 })
+		task.delay(0.12, function()
+			ModalBackdrop.Visible = false
+			for _, child in ipairs(ModalBackdrop:GetChildren()) do
+				child:Destroy()
+			end
+		end)
+	end
+
+	for idx, bCfg in ipairs(buttons) do
+		local w = math.max(72, MeasureText(bCfg.Text, 12, self.Font).X + 22)
+		local btn = Create("TextButton", {
+			LayoutOrder = idx,
+			AutoButtonColor = false,
+			BackgroundColor3 = bCfg.Danger and self.Theme.Danger
+				or (bCfg.Primary and self.Theme.Accent or self.Theme.ElementBg),
+			Size = UDim2.fromOffset(w, 22),
+			Font = self.Font,
+			Text = bCfg.Text,
+			TextColor3 = (bCfg.Primary or bCfg.Danger) and Color3.fromRGB(245, 245, 250) or self.Theme.TextPrimary,
+			TextSize = 12,
+			ZIndex = 913,
+			Parent = btnRow,
+		})
+		ApplyCrispBorder(btn, "BorderInner", false)
+		if bCfg.Primary then
+			ApplyVerticalBevel(btn, Color3.fromRGB(255, 255, 255), Color3.fromRGB(185, 185, 195))
+		end
+
+		TrackConnection(btn.MouseButton1Click:Connect(function()
+			CloseDialog()
+			if bCfg.Callback then
+				task.spawn(bCfg.Callback)
+			end
+		end))
+	end
+end
+
+local function AttachColorPicker(
+	parentRow: GuiObject,
+	rightStack: GuiObject,
+	swatchCfg: {
+		Flag: string?,
+		Default: Color3?,
+		Alpha: number?,
+		Title: string?,
+		Callback: ((color: Color3, alpha: number) -> ())?,
+	}
+)
+	local colorVal: Color3 = swatchCfg.Default or Color3.fromRGB(255, 255, 255)
+	local alphaVal: number = swatchCfg.Alpha or 0
+	local h, s, v = Color3.toHSV(colorVal)
+
+	local swatchBtn = Create("TextButton", {
+		Name = "ColorSwatch",
+		AutoButtonColor = false,
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		Size = UDim2.fromOffset(24, 11),
+		Text = "",
+		ZIndex = parentRow.ZIndex + 2,
+		Parent = rightStack,
+	})
+	ApplyCrispBorder(swatchBtn, "BorderOuter", false)
+
+	local swatchGrad = ApplyVerticalBevel(swatchBtn, colorVal, DarkenColor(colorVal, 0.56))
+
+	local function RefreshSwatchVisual()
+		swatchGrad.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, colorVal),
+			ColorSequenceKeypoint.new(1, DarkenColor(colorVal, 0.54)),
+		})
+	end
+
+	local popupFrame: Frame? = nil
+	local function ClosePopup()
+		if popupFrame and popupFrame.Parent then
+			popupFrame:Destroy()
+		end
+		popupFrame = nil
+	end
+
+	local itemController = {}
+
+	function itemController:SetValue(newColor: Color3, newAlpha: number?)
+		if typeof(newColor) == "Color3" then
+			colorVal = newColor
+			local nh, ns, nv = Color3.toHSV(newColor)
+			h, s, v = nh, ns, nv
+		end
+		if type(newAlpha) == "number" then
+			alphaVal = math.clamp(newAlpha, 0, 1)
+		end
+		RefreshSwatchVisual()
+		if swatchCfg.Flag then
+			argon.Flags[swatchCfg.Flag] = colorVal
+		end
+		if swatchCfg.Callback then
+			task.spawn(swatchCfg.Callback, colorVal, alphaVal)
+		end
+	end
+
+	function itemController:GetValue(): (Color3, number)
+		return colorVal, alphaVal
+	end
+
+	local function OpenPopup()
+		if popupFrame and popupFrame.Parent then
+			CloseAllPopups()
+			return
+		end
+		CloseAllPopups(ClosePopup)
+
+		local sFactor = math.max(0.4, PopupScale.Scale)
+		local rawPos, rawSize = ScreenRect(swatchBtn)
+		local absPos = rawPos / sFactor
+		local absSize = rawSize / sFactor
+		local viewport = GetRawViewport() / sFactor
+		local popW, popH = 176, 186
+		local px = math.clamp(absPos.X - popW + absSize.X, 8, math.max(8, viewport.X - popW - 8))
+		local py = absPos.Y + absSize.Y + 4
+		if py + popH > viewport.Y - 8 then
+			py = math.max(8, absPos.Y - popH - 4)
+		end
+
+		local pop = Create("Frame", {
+			Name = "ColorPickerPopup",
+			BackgroundColor3 = argon.Theme.GroupBg,
+			Position = UDim2.fromOffset(px, py),
+			Size = UDim2.fromOffset(popW, popH),
+			ZIndex = 520,
+			Parent = PopupOverlay,
+		})
+		popupFrame = pop
+		ApplyCrispBorder(pop, "BorderGroup", true)
+
+		Create("TextLabel", {
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(7, 4),
+			Size = UDim2.new(1, -30, 0, 14),
+			Font = argon.Font,
+			Text = swatchCfg.Title or "Color",
+			TextColor3 = argon.Theme.TextPrimary,
+			TextSize = 11,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = 521,
+			Parent = pop,
+		})
+
+		local closeBtn = Create("TextButton", {
+			AnchorPoint = Vector2.new(1, 0),
+			AutoButtonColor = false,
+			BackgroundTransparency = 1,
+			Position = UDim2.new(1, -4, 0, 2),
+			Size = UDim2.fromOffset(18, 16),
+			Font = argon.Font,
+			Text = "x",
+			TextColor3 = argon.Theme.TextMuted,
+			TextSize = 12,
+			ZIndex = 522,
+			Parent = pop,
+		})
+		closeBtn.MouseButton1Click:Connect(function()
+			CloseAllPopups()
+		end)
+
+		local svBox = Create("TextButton", {
+			Name = "SVSquare",
+			AutoButtonColor = false,
+			BackgroundColor3 = Color3.fromHSV(h, 1, 1),
+			Position = UDim2.fromOffset(7, 22),
+			Size = UDim2.fromOffset(138, 112),
+			Text = "",
+			ZIndex = 521,
+			Parent = pop,
+		})
+		ApplyCrispBorder(svBox, "BorderInner", false)
+
+		Create("Frame", {
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			BorderSizePixel = 0,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 522,
+			Parent = svBox,
+		}, {
+			Create("UIGradient", {
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			}),
+		})
+
+		Create("Frame", {
+			BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+			BorderSizePixel = 0,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 523,
+			Parent = svBox,
+		}, {
+			Create("UIGradient", {
+				Rotation = 90,
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(1, 0),
+				}),
+			}),
+		})
+
+		local svCursor = Create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			Position = UDim2.fromScale(s, 1 - v),
+			Size = UDim2.fromOffset(5, 5),
+			ZIndex = 525,
+			Parent = svBox,
+		})
+		ApplyCrispBorder(svCursor, "BorderOuter", false)
+
+		local hueBar = Create("TextButton", {
+			Name = "HueBar",
+			AutoButtonColor = false,
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			Position = UDim2.fromOffset(152, 22),
+			Size = UDim2.fromOffset(16, 112),
+			Text = "",
+			ZIndex = 521,
+			Parent = pop,
+		})
+		ApplyCrispBorder(hueBar, "BorderInner", false)
+
+		Create("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 0)),
+				ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 255, 0)),
+				ColorSequenceKeypoint.new(0.33, Color3.fromRGB(0, 255, 0)),
+				ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0, 255, 255)),
+				ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0, 0, 255)),
+				ColorSequenceKeypoint.new(0.83, Color3.fromRGB(255, 0, 255)),
+				ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 0, 0)),
+			}),
+			Parent = hueBar,
+		})
+
+		local hueCursor = Create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			Position = UDim2.new(0.5, 0, h, 0),
+			Size = UDim2.new(1, 2, 0, 3),
+			ZIndex = 524,
+			Parent = hueBar,
+		})
+		ApplyCrispBorder(hueCursor, "BorderOuter", false)
+
+		local alphaBar = Create("TextButton", {
+			Name = "AlphaBar",
+			AutoButtonColor = false,
+			BackgroundColor3 = argon.Theme.ElementBg,
+			Position = UDim2.fromOffset(7, 140),
+			Size = UDim2.fromOffset(161, 10),
+			Text = "",
+			ZIndex = 521,
+			Parent = pop,
+		})
+		ApplyCrispBorder(alphaBar, "BorderInner", false)
+
+		local alphaFill = Create("Frame", {
+			BackgroundColor3 = colorVal,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1 - alphaVal, 0, 1, 0),
+			ZIndex = 522,
+			Parent = alphaBar,
+		})
+
+		local hexInput = Create("TextBox", {
+			BackgroundColor3 = argon.Theme.ElementBg,
+			Position = UDim2.fromOffset(7, 156),
+			Size = UDim2.fromOffset(161, 22),
+			ClearTextOnFocus = false,
+			Font = argon.Font,
+			PlaceholderText = "#FFFFFF",
+			Text = ColorToHex(colorVal),
+			TextColor3 = argon.Theme.TextPrimary,
+			TextSize = 11,
+			ZIndex = 522,
+			Parent = pop,
+		})
+		ApplyCrispBorder(hexInput, "BorderInner", false)
+
+		local function SyncColorFromHSV()
+			colorVal = Color3.fromHSV(h, s, v)
+			svBox.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+			svCursor.Position = UDim2.fromScale(s, 1 - v)
+			hueCursor.Position = UDim2.new(0.5, 0, h, 0)
+			alphaFill.BackgroundColor3 = colorVal
+			alphaFill.Size = UDim2.new(1 - alphaVal, 0, 1, 0)
+			hexInput.Text = ColorToHex(colorVal)
+			RefreshSwatchVisual()
+			if swatchCfg.Flag then
+				argon.Flags[swatchCfg.Flag] = colorVal
+			end
+			if swatchCfg.Callback then
+				task.spawn(swatchCfg.Callback, colorVal, alphaVal)
+			end
+		end
+
+		local draggingSV = false
+		local draggingHue = false
+		local draggingAlpha = false
+
+		local function UpdateSV(rawPos: Vector3)
+			local relX = math.clamp((rawPos.X - svBox.AbsolutePosition.X) / math.max(1, svBox.AbsoluteSize.X), 0, 1)
+			local relY = math.clamp((rawPos.Y - svBox.AbsolutePosition.Y) / math.max(1, svBox.AbsoluteSize.Y), 0, 1)
+			s = relX
+			v = 1 - relY
+			SyncColorFromHSV()
+		end
+
+		local function UpdateHue(rawPos: Vector3)
+			local relY = math.clamp((rawPos.Y - hueBar.AbsolutePosition.Y) / math.max(1, hueBar.AbsoluteSize.Y), 0, 1)
+			h = relY
+			SyncColorFromHSV()
+		end
+
+		local function UpdateAlpha(rawPos: Vector3)
+			local relX = math.clamp((rawPos.X - alphaBar.AbsolutePosition.X) / math.max(1, alphaBar.AbsoluteSize.X), 0, 1)
+			alphaVal = 1 - relX
+			SyncColorFromHSV()
+		end
+
+		svBox.InputBegan:Connect(function(input)
+			if IsPointerDown(input) then
+				draggingSV = true
+				UpdateSV(input.Position)
+			end
+		end)
+
+		hueBar.InputBegan:Connect(function(input)
+			if IsPointerDown(input) then
+				draggingHue = true
+				UpdateHue(input.Position)
+			end
+		end)
+
+		alphaBar.InputBegan:Connect(function(input)
+			if IsPointerDown(input) then
+				draggingAlpha = true
+				UpdateAlpha(input.Position)
+			end
+		end)
+
+		local moveConn: RBXScriptConnection
+		local endConn: RBXScriptConnection
+
+		moveConn = TrackConnection(UserInputService.InputChanged:Connect(function(input)
+			if not pop.Parent then
+				moveConn:Disconnect()
+				return
+			end
+			if IsPointerMove(input) then
+				if draggingSV then
+					UpdateSV(input.Position)
+				elseif draggingHue then
+					UpdateHue(input.Position)
+				elseif draggingAlpha then
+					UpdateAlpha(input.Position)
+				end
+			end
+		end))
+
+		endConn = TrackConnection(UserInputService.InputEnded:Connect(function(input)
+			if not pop.Parent then
+				endConn:Disconnect()
+				return
+			end
+			if IsPointerDown(input) then
+				draggingSV = false
+				draggingHue = false
+				draggingAlpha = false
+			end
+		end))
+
+		hexInput.FocusLost:Connect(function()
+			local parsed = HexToColor(hexInput.Text)
+			if parsed then
+				local nh, ns, nv = Color3.toHSV(parsed)
+				h, s, v = nh, ns, nv
+				SyncColorFromHSV()
+			else
+				hexInput.Text = ColorToHex(colorVal)
+			end
+		end)
+	end
+
+	TrackConnection(swatchBtn.MouseButton1Click:Connect(OpenPopup))
+
+	if swatchCfg.Flag then
+		argon.Flags[swatchCfg.Flag] = colorVal
+		argon.Items[swatchCfg.Flag] = itemController
+	end
+
+	return itemController
+end
+
+local function AttachKeybindPill(
+	parentRow: GuiObject,
+	rightStack: GuiObject,
+	bindCfg: {
+		Flag: string?,
+		Default: (Enum.KeyCode | Enum.UserInputType)?,
+		Mode: string?,
+		Callback: ((key: any) -> ())?,
+		OnChange: ((newKey: any) -> ())?,
+	}
+)
+	local currentKey: any = bindCfg.Default
+	local mode: string = bindCfg.Mode or "Toggle"
+	local binding = false
+	local activeState = false
+
+	local pill = Create("TextButton", {
+		Name = "KeybindPill",
+		AutoButtonColor = false,
+		BackgroundColor3 = argon.Theme.ElementBg,
+		Size = UDim2.fromOffset(38, 13),
+		Font = argon.Font,
+		Text = "[" .. FormatKeyName(currentKey) .. "]",
+		TextColor3 = argon.Theme.TextMuted,
+		TextSize = 10,
+		ZIndex = parentRow.ZIndex + 2,
+		Parent = rightStack,
+	})
+	ApplyCrispBorder(pill, "BorderInner", false)
+
+	local function UpdatePillSize()
+		local txt = binding and "[...]" or ("[" .. FormatKeyName(currentKey) .. "]")
+		pill.Text = txt
+		local w = math.max(26, MeasureText(txt, 10, argon.Font).X + 8)
+		pill.Size = UDim2.fromOffset(w, 13)
+	end
+	UpdatePillSize()
+
+	OnThemeChanged(function()
+		if pill.Parent then
+			pill.BackgroundColor3 = argon.Theme.ElementBg
+			pill.TextColor3 = binding and argon.Theme.Accent or argon.Theme.TextMuted
+		end
+	end)
+
+	TrackConnection(pill.MouseButton1Click:Connect(function()
+		binding = not binding
+		argon.IsBindingKey = binding
+		pill.TextColor3 = binding and argon.Theme.Accent or argon.Theme.TextMuted
+		UpdatePillSize()
+	end))
+
+	TrackConnection(UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if binding then
+			if input.UserInputType == Enum.UserInputType.Keyboard then
+				if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Backspace then
+					currentKey = nil
+				else
+					currentKey = input.KeyCode
+				end
+				binding = false
+				task.defer(function()
+					argon.IsBindingKey = false
+				end)
+				pill.TextColor3 = argon.Theme.TextMuted
+				UpdatePillSize()
+				if bindCfg.Flag then
+					argon.Flags[bindCfg.Flag] = currentKey
+				end
+				if bindCfg.OnChange then
+					task.spawn(bindCfg.OnChange, currentKey)
+				end
+			elseif
+				input.UserInputType == Enum.UserInputType.MouseButton2
+				or input.UserInputType == Enum.UserInputType.MouseButton3
+			then
+				currentKey = input.UserInputType
+				binding = false
+				task.defer(function()
+					argon.IsBindingKey = false
+				end)
+				pill.TextColor3 = argon.Theme.TextMuted
+				UpdatePillSize()
+				if bindCfg.Flag then
+					argon.Flags[bindCfg.Flag] = currentKey
+				end
+				if bindCfg.OnChange then
+					task.spawn(bindCfg.OnChange, currentKey)
+				end
+			end
+			return
+		end
+
+		if gameProcessed or not currentKey then
+			return
+		end
+
+		local matched = (input.KeyCode == currentKey) or (input.UserInputType == currentKey)
+		if matched then
+			if mode == "Toggle" then
+				activeState = not activeState
+			else
+				activeState = true
+			end
+			if bindCfg.Callback then
+				task.spawn(bindCfg.Callback, activeState)
+			end
+		end
+	end))
+
+	TrackConnection(UserInputService.InputEnded:Connect(function(input)
+		if not binding and currentKey and mode == "Hold" then
+			local matched = (input.KeyCode == currentKey) or (input.UserInputType == currentKey)
+			if matched then
+				activeState = false
+				if bindCfg.Callback then
+					task.spawn(bindCfg.Callback, false)
+				end
+			end
+		end
+	end))
+
+	local controller = {}
+	function controller:SetValue(newKey: any)
+		currentKey = newKey
+		UpdatePillSize()
+		if bindCfg.Flag then
+			argon.Flags[bindCfg.Flag] = currentKey
+		end
+		if bindCfg.OnChange then
+			task.spawn(bindCfg.OnChange, currentKey)
+		end
+	end
+	function controller:GetValue()
+		return currentKey
+	end
+
+	if bindCfg.Flag then
+		argon.Flags[bindCfg.Flag] = currentKey
+		argon.Items[bindCfg.Flag] = controller
+	end
+
+	return controller
+end
+
+export type WindowConfig = {
+	Title: string?,
+	Subtext: string?,
+	Size: UDim2?,
+	MinSize: Vector2?,
+	Position: UDim2?,
+	ToggleKey: Enum.KeyCode?,
+	Theme: (string | { [string]: Color3 })?,
+	Folder: string?,
+	Resizable: boolean?,
+	MobileToggle: boolean?,
+	AutoScale: boolean?,
+	NotificationPosition: (NotificationAnchor | string)?,
+}
+
+function argon:CreateWindow(cfg: WindowConfig?)
+	local opts: any = cfg or {}
+	if opts.Theme then
+		self:SetTheme(opts.Theme)
+	end
+	if opts.Folder then
+		self.Folder = opts.Folder
+	end
+	if opts.AutoScale ~= nil then
+		self.AutoScale = opts.AutoScale
+	end
+	if opts.NotificationPosition then
+		self:SetNotificationPosition(opts.NotificationPosition)
+	end
+
+	local initVp      = GetRawViewport()
+	local brandTitle  = opts.Title or "argon"
+	local subtextStr  = opts.Subtext or opts.SubTitle or "uid: 11706232031  ~  september 2 $"
+	local desiredW    = opts.Size
+			and math.floor(opts.Size.X.Scale * initVp.X + opts.Size.X.Offset)
+		or 555
+	local desiredH    = opts.Size
+			and math.floor(opts.Size.Y.Scale * initVp.Y + opts.Size.Y.Offset)
+		or 620
+	if desiredW <= 0 then
+		desiredW = 555
+	end
+	if desiredH <= 0 then
+		desiredH = 620
+	end
+	local minSize     = opts.MinSize or Vector2.new(340, 320)
+	local toggleKey   = opts.ToggleKey or Enum.KeyCode.RightShift
+	local isResizable = opts.Resizable ~= false
+	local showMobile  = (opts.MobileToggle == true) or (opts.MobileToggle == nil and UserInputService.TouchEnabled)
+
+	local initPos = opts.Position
+	local centerX = initPos
+			and (initPos.X.Scale * initVp.X + initPos.X.Offset + desiredW * 0.5)
+		or math.floor(initVp.X * 0.5)
+	local centerY = initPos
+			and (initPos.Y.Scale * initVp.Y + initPos.Y.Offset + desiredH * 0.5)
+		or math.floor(initVp.Y * 0.5)
+
+	local MainFrame = Create("Frame", {
+		Name = "argonWindow",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = self.Theme.WindowBg,
+		Position = UDim2.fromOffset(centerX, centerY),
+		Size = UDim2.fromOffset(desiredW, desiredH),
+		ZIndex = 10,
+		Parent = ScreenGui,
+	})
+	ApplyCrispBorder(MainFrame, "BorderGroup", true)
+
+	local WindowScale = Create("UIScale", {
+		Scale = self.Scale,
+		Parent = MainFrame,
+	})
+
+	table.insert(self.ScaleHooks, function(newScale: number, _oldScale: number, instant: boolean?)
+		if not WindowScale.Parent then
+			return
+		end
+		if instant then
+			WindowScale.Scale = newScale
+		else
+			Tween(WindowScale, 0.14, { Scale = newScale }, Enum.EasingStyle.Sine)
+		end
+	end)
+
+	local HeaderBar = Create("Frame", {
+		Name = "HeaderBar",
+		BackgroundColor3 = self.Theme.HeaderBg,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Size = UDim2.new(1, 0, 0, 27),
+		ZIndex = 12,
+		Parent = MainFrame,
+	})
+
+	local AccentSeparator = Create("Frame", {
+		Name = "AccentLine",
+		BackgroundColor3 = self.Theme.Accent,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(0, 27),
+		Size = UDim2.new(1, 0, 0, 1),
+		ZIndex = 13,
+		Parent = MainFrame,
+	})
+
+	local TabBar = Create("ScrollingFrame", {
+		Name = "TabBar",
+		AnchorPoint = Vector2.new(1, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Position = UDim2.new(1, -10, 0, 0),
+		Size = UDim2.fromOffset(10, 27),
+		CanvasSize = UDim2.fromOffset(0, 0),
+		ScrollingDirection = Enum.ScrollingDirection.X,
+		ScrollBarThickness = 0,
+		ZIndex = 14,
+		Parent = HeaderBar,
+	})
+
+	local TabListLayout = Create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Right,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+		Padding = UDim.new(0, 10),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = TabBar,
+	})
+
+	local MetaContainer = Create("Frame", {
+		Name = "MetadataCluster",
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(1, -24, 1, 0),
+		ZIndex = 13,
+		Parent = HeaderBar,
+	})
+
+	local BrandLabel = Create("TextLabel", {
+		Name = "BrandLabel",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(0, 70, 1, 0),
+		Font = self.Font,
+		Text = brandTitle,
+		TextColor3 = self.Theme.TextSecondary,
+		TextSize = 13,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 14,
+		Parent = MetaContainer,
+	})
+
+	local SubtextLabel = Create("TextLabel", {
+		Name = "SubtextLabel",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(78, 0),
+		Size = UDim2.new(1, -78, 1, 0),
+		Font = self.Font,
+		Text = subtextStr,
+		TextColor3 = self.Theme.TextMuted,
+		TextSize = 13,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 14,
+		Parent = MetaContainer,
+	})
+
+	local WindowObj = {
+		Instance = MainFrame,
+		Tabs = {} :: { any },
+		ActiveTab = nil :: any,
+		ToggleKey = toggleKey,
+		Visible = true,
+	}
+
+	local function RecalculateHeaderLayout()
+		local sFactor = math.max(0.4, WindowScale.Scale)
+		local totalW = MainFrame.Size.X.Offset
+		if totalW <= 0 then
+			totalW = math.floor(MainFrame.AbsoluteSize.X / sFactor)
+		end
+		if totalW <= 0 then
+			totalW = desiredW
+		end
+
+		local exactTabsW = 0
+		local tabCount = #WindowObj.Tabs
+		for idx, t in ipairs(WindowObj.Tabs) do
+			local w = MeasureText(t.Name, 13, argon.Font).X + 2
+			t.Button.Size = UDim2.fromOffset(w, 27)
+			exactTabsW += w
+			if idx < tabCount then
+				exactTabsW += 10
+			end
+		end
+
+		local maxTabBarW = math.floor(totalW * 0.65)
+		local actualTabBarW = math.clamp(exactTabsW + 2, 0, math.max(40, maxTabBarW))
+		TabBar.Size = UDim2.fromOffset(actualTabBarW, 27)
+		TabBar.CanvasSize = UDim2.fromOffset(exactTabsW, 27)
+		if exactTabsW > actualTabBarW then
+			TabListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+		else
+			TabListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+		end
+
+		local availMetaW = math.max(40, totalW - actualTabBarW - 28)
+		MetaContainer.Size = UDim2.fromOffset(availMetaW, 27)
+
+		local rawBrandW = MeasureText(BrandLabel.Text, 13, argon.Font).X + 4
+		local clampedBrandW = math.min(rawBrandW, math.max(36, availMetaW - 10))
+		BrandLabel.Size = UDim2.new(0, clampedBrandW, 1, 0)
+
+		local remainForSubtext = availMetaW - clampedBrandW - 12
+		if remainForSubtext < 24 or SubtextLabel.Text == "" then
+			SubtextLabel.Visible = false
+		else
+			SubtextLabel.Visible = true
+			SubtextLabel.Position = UDim2.fromOffset(clampedBrandW + 12, 0)
+			SubtextLabel.Size = UDim2.new(0, remainForSubtext, 1, 0)
+		end
+	end
+
+	TrackConnection(MainFrame:GetPropertyChangedSignal("AbsoluteSize"):Connect(RecalculateHeaderLayout))
+
+	local PagesHolder = Create("Frame", {
+		Name = "PagesHolder",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(0, 28),
+		Size = UDim2.new(1, 0, 1, -28),
+		ZIndex = 11,
+		Parent = MainFrame,
+	})
+
+	local ResizeGrip: TextButton? = nil
+	if isResizable then
+		local grip = Create("TextButton", {
+			Name = "ResizeGrip",
+			AnchorPoint = Vector2.new(1, 1),
+			AutoButtonColor = false,
+			BackgroundTransparency = 1,
+			Position = UDim2.new(1, 0, 1, 0),
+			Size = UDim2.fromOffset(16, 16),
+			Text = "",
+			ZIndex = 30,
+			Parent = MainFrame,
+		})
+		ResizeGrip = grip
+
+		Create("Frame", {
+			AnchorPoint = Vector2.new(1, 1),
+			BackgroundColor3 = self.Theme.BorderInner,
+			BorderSizePixel = 0,
+			Position = UDim2.new(1, -3, 1, -3),
+			Size = UDim2.fromOffset(6, 1),
+			ZIndex = 31,
+			Parent = grip,
+		})
+		Create("Frame", {
+			AnchorPoint = Vector2.new(1, 1),
+			BackgroundColor3 = self.Theme.BorderInner,
+			BorderSizePixel = 0,
+			Position = UDim2.new(1, -3, 1, -3),
+			Size = UDim2.fromOffset(1, 6),
+			ZIndex = 31,
+			Parent = grip,
+		})
+	end
+
+	local function UpdateResponsiveColumns()
+		local winW = MainFrame.Size.X.Offset
+		local singleColumnMode = winW < 420
+		for _, tab in ipairs(WindowObj.Tabs) do
+			if tab.UpdateColumnLayout then
+				tab:UpdateColumnLayout(singleColumnMode)
+			end
+		end
+	end
+
+	local hasCenteredOnce = opts.Position ~= nil
+	local function FitWindowToViewport()
+		local rawVp = GetRawViewport()
+
+		if self.AutoScale then
+			local autoS = 1
+			if rawVp.Y < 520 or rawVp.X < 520 then
+				autoS = math.clamp(math.min(rawVp.X / 600, rawVp.Y / 640), 0.62, 1)
+			elseif rawVp.Y < 680 then
+				autoS = math.clamp(rawVp.Y / 680, 0.78, 1)
+			end
+			self:SetScale(autoS, true)
+		end
+
+		local sFactor = math.max(0.4, self.Scale)
+		local maxW = math.max(minSize.X, math.floor((rawVp.X - 16) / sFactor))
+		local maxH = math.max(minSize.Y, math.floor((rawVp.Y - 16) / sFactor))
+		local newW = math.clamp(desiredW, math.min(minSize.X, maxW), maxW)
+		local newH = math.clamp(desiredH, math.min(minSize.Y, maxH), maxH)
+
+		MainFrame.Size = UDim2.fromOffset(newW, newH)
+
+		local halfW = (newW * sFactor) * 0.5
+		local halfH = (newH * sFactor) * 0.5
+		if not hasCenteredOnce then
+			hasCenteredOnce = true
+			MainFrame.Position = UDim2.fromOffset(math.floor(rawVp.X * 0.5), math.floor(rawVp.Y * 0.5))
+		else
+			local curX = MainFrame.Position.X.Offset
+			local curY = MainFrame.Position.Y.Offset
+			local clampedX = math.clamp(curX, halfW + 4, math.max(halfW + 4, rawVp.X - halfW - 4))
+			local clampedY = math.clamp(curY, halfH + 4, math.max(halfH + 4, rawVp.Y - halfH - 4))
+			MainFrame.Position = UDim2.fromOffset(clampedX, clampedY)
+		end
+
+		RecalculateHeaderLayout()
+		UpdateResponsiveColumns()
+	end
+
+	task.defer(FitWindowToViewport)
+	TrackConnection(ScreenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(FitWindowToViewport))
+
+	OnThemeChanged(function()
+		if not MainFrame.Parent then
+			return
+		end
+		MainFrame.BackgroundColor3 = self.Theme.WindowBg
+		HeaderBar.BackgroundColor3 = self.Theme.HeaderBg
+		AccentSeparator.BackgroundColor3 = self.Theme.Accent
+		BrandLabel.TextColor3 = self.Theme.TextSecondary
+		SubtextLabel.TextColor3 = self.Theme.TextMuted
+	end)
+
+	local draggingWindow = false
+	local dragStart = Vector2.zero
+	local startOffset = Vector2.zero
+
+	TrackConnection(HeaderBar.InputBegan:Connect(function(input)
+		if IsPointerDown(input) then
+			CloseAllPopups()
+			draggingWindow = true
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
+			startOffset = Vector2.new(MainFrame.Position.X.Offset, MainFrame.Position.Y.Offset)
+		end
+	end))
+
+	local resizingWindow = false
+	local resizeStart = Vector2.zero
+	local startSize = Vector2.zero
+	local startCenter = Vector2.zero
+
+	if ResizeGrip then
+		TrackConnection(ResizeGrip.InputBegan:Connect(function(input)
+			if IsPointerDown(input) then
+				CloseAllPopups()
+				resizingWindow = true
+				resizeStart = Vector2.new(input.Position.X, input.Position.Y)
+				startSize = Vector2.new(MainFrame.Size.X.Offset, MainFrame.Size.Y.Offset)
+				startCenter = Vector2.new(MainFrame.Position.X.Offset, MainFrame.Position.Y.Offset)
+			end
+		end))
+	end
+
+	TrackConnection(UserInputService.InputChanged:Connect(function(input)
+		if not IsPointerMove(input) then
+			return
+		end
+		local pt = Vector2.new(input.Position.X, input.Position.Y)
+		local rawVp = GetRawViewport()
+		local sFactor = math.max(0.4, WindowScale.Scale)
+
+		if draggingWindow then
+			local delta = pt - dragStart
+			local halfW = (MainFrame.Size.X.Offset * sFactor) * 0.5
+			local halfH = (MainFrame.Size.Y.Offset * sFactor) * 0.5
+			local nx = math.clamp(startOffset.X + delta.X, halfW + 4, math.max(halfW + 4, rawVp.X - halfW - 4))
+			local ny = math.clamp(startOffset.Y + delta.Y, halfH + 4, math.max(halfH + 4, rawVp.Y - halfH - 4))
+			MainFrame.Position = UDim2.fromOffset(nx, ny)
+		elseif resizingWindow then
+			local delta = (pt - resizeStart) / sFactor
+			local topLeftX = startCenter.X - (startSize.X * sFactor) * 0.5
+			local topLeftY = startCenter.Y - (startSize.Y * sFactor) * 0.5
+			local maxW = math.max(minSize.X, math.floor((rawVp.X - topLeftX - 6) / sFactor))
+			local maxH = math.max(minSize.Y, math.floor((rawVp.Y - topLeftY - 6) / sFactor))
+			desiredW = math.clamp(math.floor(startSize.X + delta.X), minSize.X, maxW)
+			desiredH = math.clamp(math.floor(startSize.Y + delta.Y), minSize.Y, maxH)
+			MainFrame.Size = UDim2.fromOffset(desiredW, desiredH)
+			MainFrame.Position = UDim2.fromOffset(
+				math.floor(topLeftX + (desiredW * sFactor) * 0.5),
+				math.floor(topLeftY + (desiredH * sFactor) * 0.5)
+			)
+			RecalculateHeaderLayout()
+			UpdateResponsiveColumns()
+		end
+	end))
+
+	TrackConnection(UserInputService.InputEnded:Connect(function(input)
+		if IsPointerDown(input) then
+			draggingWindow = false
+			resizingWindow = false
+		end
+	end))
+
+	if showMobile then
+		local mobileBtn = Create("TextButton", {
+			Name = "MobileTogglePill",
+			AnchorPoint = Vector2.new(0.5, 0),
+			AutoButtonColor = false,
+			BackgroundColor3 = self.Theme.HeaderBg,
+			Position = UDim2.fromOffset(math.floor(initVp.X * 0.5), 10),
+			Size = UDim2.fromOffset(96, 24),
+			Font = self.Font,
+			Text = brandTitle,
+			TextColor3 = self.Theme.TextPrimary,
+			TextSize = 12,
+			ZIndex = 850,
+			Parent = ScreenGui,
+		})
+		ApplyCrispBorder(mobileBtn, "BorderGroup", true)
+
+		local pillAccent = Create("Frame", {
+			BackgroundColor3 = self.Theme.Accent,
+			BorderSizePixel = 0,
+			Position = UDim2.new(0, 0, 1, -1),
+			Size = UDim2.new(1, 0, 0, 1),
+			ZIndex = 851,
+			Parent = mobileBtn,
+		})
+
+		OnThemeChanged(function()
+			if mobileBtn.Parent then
+				mobileBtn.BackgroundColor3 = self.Theme.HeaderBg
+				mobileBtn.TextColor3 = self.Theme.TextPrimary
+				pillAccent.BackgroundColor3 = self.Theme.Accent
+			end
+		end)
+
+		local mDragging = false
+		local mMoved = false
+		local mStart = Vector2.zero
+		local mOrigin = Vector2.zero
+
+		TrackConnection(mobileBtn.InputBegan:Connect(function(input)
+			if IsPointerDown(input) then
+				mDragging = true
+				mMoved = false
+				mStart = Vector2.new(input.Position.X, input.Position.Y)
+				mOrigin = Vector2.new(mobileBtn.Position.X.Offset, mobileBtn.Position.Y.Offset)
+			end
+		end))
+
+		TrackConnection(UserInputService.InputChanged:Connect(function(input)
+			if mDragging and IsPointerMove(input) then
+				local delta = Vector2.new(input.Position.X, input.Position.Y) - mStart
+				if delta.Magnitude > 5 then
+					mMoved = true
+					local vp = GetRawViewport()
+					local nx = math.clamp(mOrigin.X + delta.X, 52, vp.X - 52)
+					local ny = math.clamp(mOrigin.Y + delta.Y, 6, vp.Y - 30)
+					mobileBtn.Position = UDim2.fromOffset(nx, ny)
+				end
+			end
+		end))
+
+		TrackConnection(UserInputService.InputEnded:Connect(function(input)
+			if mDragging and IsPointerDown(input) then
+				mDragging = false
+				if not mMoved then
+					WindowObj:Toggle()
+				end
+			end
+		end))
+	end
+
+	function WindowObj:SetVisible(state: boolean)
+		self.Visible = state
+		if not state then
+			CloseAllPopups()
+		end
+		MainFrame.Visible = state
+	end
+
+	function WindowObj:Toggle()
+		self:SetVisible(not self.Visible)
+	end
+
+	function WindowObj:SetTitle(newTitle: string)
+		BrandLabel.Text = newTitle
+		RecalculateHeaderLayout()
+	end
+
+	function WindowObj:SetSubtext(newSubtext: string)
+		SubtextLabel.Text = newSubtext
+		RecalculateHeaderLayout()
+	end
+
+	function WindowObj:SetMetadata(newTitle: string?, newSubtext: string?)
+		if newTitle then
+			BrandLabel.Text = newTitle
+		end
+		if newSubtext then
+			SubtextLabel.Text = newSubtext
+		end
+		RecalculateHeaderLayout()
+	end
+
+	TrackConnection(UserInputService.InputBegan:Connect(function(input)
+		if
+			not argon.IsBindingKey
+			and UserInputService:GetFocusedTextBox() == nil
+			and input.KeyCode == WindowObj.ToggleKey
+		then
+			WindowObj:Toggle()
+		end
+	end))
+
+	function WindowObj:AddTab(tabName: string)
+		local tabOrder = #self.Tabs + 1
+		local btnW = MeasureText(tabName, 13, argon.Font).X + 2
+
+		local tabBtn = Create("TextButton", {
+			Name = "Tab_" .. tabName,
+			LayoutOrder = tabOrder,
+			AutoButtonColor = false,
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(btnW, 27),
+			Font = argon.Font,
+			Text = tabName,
+			TextColor3 = argon.Theme.TextMuted,
+			TextSize = 13,
+			ZIndex = 15,
+			Parent = TabBar,
+		})
+
+		local pageScroll = Create("ScrollingFrame", {
+			Name = "Page_" .. tabName,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(10, 10),
+			Size = UDim2.new(1, -20, 1, -18),
+			CanvasSize = UDim2.fromOffset(0, 0),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			ScrollBarThickness = 2,
+			ScrollBarImageColor3 = argon.Theme.Accent,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+			Visible = false,
+			ZIndex = 12,
+			Parent = PagesHolder,
+		})
+
+		TrackConnection(pageScroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+			if #argon.OpenPopups > 0 then
+				CloseAllPopups()
+			end
+		end))
+
+		local leftColumn = Create("Frame", {
+			Name = "LeftColumn",
+			LayoutOrder = 1,
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(0, 0),
+			Size = UDim2.new(0.5, -6, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			ZIndex = 12,
+			Parent = pageScroll,
+		}, {
+			Create("UIListLayout", {
+				Padding = UDim.new(0, 14),
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			}),
+			Create("UIPadding", {
+				PaddingTop = UDim.new(0, 6),
+				PaddingBottom = UDim.new(0, 10),
+			}),
+		})
+
+		local rightColumn = Create("Frame", {
+			Name = "RightColumn",
+			LayoutOrder = 2,
+			BackgroundTransparency = 1,
+			Position = UDim2.new(0.5, 6, 0, 0),
+			Size = UDim2.new(0.5, -6, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			ZIndex = 12,
+			Parent = pageScroll,
+		}, {
+			Create("UIListLayout", {
+				Padding = UDim.new(0, 14),
+				SortOrder = Enum.SortOrder.LayoutOrder,
+			}),
+			Create("UIPadding", {
+				PaddingTop = UDim.new(0, 6),
+				PaddingBottom = UDim.new(0, 10),
+			}),
+		})
+
+		local singleColLayout: UIListLayout? = nil
+
+		local TabObj = {
+			Name = tabName,
+			Button = tabBtn,
+			Page = pageScroll,
+			LeftColumn = leftColumn,
+			RightColumn = rightColumn,
+			GroupCount = 0,
+		}
+
+		function TabObj:UpdateColumnLayout(singleColumn: boolean)
+			if singleColumn then
+				if not singleColLayout then
+					singleColLayout = Create("UIListLayout", {
+						Padding = UDim.new(0, 6),
+						SortOrder = Enum.SortOrder.LayoutOrder,
+						Parent = pageScroll,
+					})
+				end
+				leftColumn.Position = UDim2.fromOffset(0, 0)
+				leftColumn.Size = UDim2.new(1, -4, 0, 0)
+				rightColumn.Position = UDim2.fromOffset(0, 0)
+				rightColumn.Size = UDim2.new(1, -4, 0, 0)
+			else
+				if singleColLayout then
+					singleColLayout:Destroy()
+					singleColLayout = nil
+				end
+				leftColumn.Position = UDim2.fromOffset(0, 0)
+				leftColumn.Size = UDim2.new(0.5, -6, 0, 0)
+				rightColumn.Position = UDim2.new(0.5, 6, 0, 0)
+				rightColumn.Size = UDim2.new(0.5, -6, 0, 0)
+			end
+		end
+
+		function TabObj:Select()
+			CloseAllPopups()
+			for _, t in ipairs(WindowObj.Tabs) do
+				t.Page.Visible = false
+				t.Button.TextColor3 = argon.Theme.TextMuted
+			end
+			self.Page.Visible = true
+			self.Button.TextColor3 = argon.Theme.TextPrimary
+			WindowObj.ActiveTab = self
+		end
+
+		TrackConnection(tabBtn.MouseButton1Click:Connect(function()
+			TabObj:Select()
+		end))
+
+		TrackConnection(tabBtn.MouseEnter:Connect(function()
+			if WindowObj.ActiveTab ~= TabObj then
+				tabBtn.TextColor3 = argon.Theme.TextSecondary
+			end
+		end))
+
+		TrackConnection(tabBtn.MouseLeave:Connect(function()
+			if WindowObj.ActiveTab ~= TabObj then
+				tabBtn.TextColor3 = argon.Theme.TextMuted
+			end
+		end))
+
+		OnThemeChanged(function()
+			if not tabBtn.Parent then
+				return
+			end
+			pageScroll.ScrollBarImageColor3 = argon.Theme.Accent
+			if WindowObj.ActiveTab == TabObj then
+				tabBtn.TextColor3 = argon.Theme.TextPrimary
+			else
+				tabBtn.TextColor3 = argon.Theme.TextMuted
+			end
+		end)
+
+		table.insert(self.Tabs, TabObj)
+		if #self.Tabs == 1 then
+			TabObj:Select()
+		end
+		RecalculateHeaderLayout()
+
+		export type GroupboxConfig = {
+			Name: string?,
+			Title: string?,
+			Side: string?,
+		}
+
+		function TabObj:AddGroupbox(gbCfg: GroupboxConfig | string, sideArg: string?)
+			self.GroupCount += 1
+			local title = type(gbCfg) == "string" and gbCfg or (gbCfg.Title or gbCfg.Name or "Group")
+			local side = (type(gbCfg) == "table" and gbCfg.Side) or sideArg or "Left"
+			local parentCol = (side:lower() == "right") and self.RightColumn or self.LeftColumn
+
+			local groupBox = Create("Frame", {
+				Name = "Groupbox_" .. title,
+				LayoutOrder = self.GroupCount,
+				BackgroundColor3 = argon.Theme.GroupBg,
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				ZIndex = 14,
+				Parent = parentCol,
+			})
+			ApplyCrispBorder(groupBox, "BorderGroup", true)
+
+			local titleWidth = MeasureText(title, 12, argon.Font).X + 8
+			local titleMask = Create("Frame", {
+				Name = "HeaderBreakMask",
+				BackgroundColor3 = argon.Theme.GroupBg,
+				BorderSizePixel = 0,
+				Position = UDim2.fromOffset(9, -7),
+				Size = UDim2.fromOffset(titleWidth, 13),
+				ZIndex = 16,
+				Parent = groupBox,
+			})
+
+			local titleLabel = Create("TextLabel", {
+				Name = "GroupTitle",
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(3, 0),
+				Size = UDim2.new(1, -6, 1, 0),
+				Font = argon.Font,
+				Text = title,
+				TextColor3 = argon.Theme.TextPrimary,
+				TextSize = 12,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				ZIndex = 17,
+				Parent = titleMask,
+			})
+
+			local itemContainer = Create("Frame", {
+				Name = "Items",
+				BackgroundTransparency = 1,
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				ZIndex = 15,
+				Parent = groupBox,
+			}, {
+				Create("UIListLayout", {
+					Padding = UDim.new(0, 6),
+					SortOrder = Enum.SortOrder.LayoutOrder,
+				}),
+				Create("UIPadding", {
+					PaddingTop = UDim.new(0, 12),
+					PaddingBottom = UDim.new(0, 10),
+					PaddingLeft = UDim.new(0, 10),
+					PaddingRight = UDim.new(0, 10),
+				}),
+			})
+
+			OnThemeChanged(function()
+				if not groupBox.Parent then
+					return
+				end
+				groupBox.BackgroundColor3 = argon.Theme.GroupBg
+				titleMask.BackgroundColor3 = argon.Theme.GroupBg
+				titleLabel.TextColor3 = argon.Theme.TextPrimary
+			end)
+
+			local GroupObj = {
+				Instance = groupBox,
+				Container = itemContainer,
+				ItemOrder = 0,
+			}
+
+			local function NextOrder(): number
+				GroupObj.ItemOrder += 1
+				return GroupObj.ItemOrder
+			end
+
+			export type ToggleConfig = {
+				Name: string?,
+				Text: string?,
+				Flag: string?,
+				Default: boolean?,
+				Callback: ((state: boolean) -> ())?,
+			}
+
+			function GroupObj:AddToggle(tCfg: ToggleConfig)
+				local labelText = tCfg.Text or tCfg.Name or "Toggle"
+				local state = tCfg.Default == true
+
+				local row = Create("Frame", {
+					Name = "Toggle_" .. labelText,
+					LayoutOrder = NextOrder(),
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, 0, 0, 16),
+					ZIndex = 16,
+					Parent = itemContainer,
+				})
+
+				local hitButton = Create("TextButton", {
+					Name = "Hitbox",
+					AutoButtonColor = false,
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, 0, 1, 0),
+					Text = "",
+					ZIndex = 17,
+					Parent = row,
+				})
+
+				local box = Create("Frame", {
+					Name = "Checkbox",
+					AnchorPoint = Vector2.new(0, 0.5),
+					BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+					Position = UDim2.new(0, 0, 0.5, 0),
+					Size = UDim2.fromOffset(8, 8),
+					ZIndex = 17,
+					Parent = row,
+				})
+				ApplyCrispBorder(box, "BorderOuter", false)
+
+				local boxGrad = ApplyVerticalBevel(
+					box,
+					state and argon.Theme.Accent or argon.Theme.ElementBg,
+					state and argon.Theme.AccentDark or DarkenColor(argon.Theme.ElementBg, 0.72)
+				)
+
+				local textLabel = Create("TextLabel", {
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(17, 0),
+					Size = UDim2.new(1, -18, 1, 0),
+					Font = argon.Font,
+					Text = labelText,
+					TextColor3 = state and argon.Theme.TextPrimary or argon.Theme.TextSecondary,
+					TextSize = 12,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ZIndex = 17,
+					Parent = row,
+				})
+
+				local rightStack = Create("Frame", {
+					Name = "Attachments",
+					AnchorPoint = Vector2.new(1, 0.5),
+					BackgroundTransparency = 1,
+					Position = UDim2.new(1, 0, 0.5, 0),
+					Size = UDim2.fromOffset(0, 13),
+					ZIndex = 17,
+					Parent = row,
+				})
+
+				local rightLayout = Create("UIListLayout", {
+					FillDirection = Enum.FillDirection.Horizontal,
+					HorizontalAlignment = Enum.HorizontalAlignment.Right,
+					VerticalAlignment = Enum.VerticalAlignment.Center,
+					Padding = UDim.new(0, 5),
+					SortOrder = Enum.SortOrder.LayoutOrder,
+					Parent = rightStack,
+				})
+
+				local function SyncAttachmentWidth()
+					local sFactor = math.max(0.4, WindowScale.Scale)
+					local attW = math.ceil(rightLayout.AbsoluteContentSize.X / sFactor)
+					if attW > 0 then
+						rightStack.Size = UDim2.fromOffset(attW, 13)
+						textLabel.Size = UDim2.new(1, -(18 + attW + 6), 1, 0)
+						hitButton.Size = UDim2.new(1, -(attW + 6), 1, 0)
+					else
+						rightStack.Size = UDim2.fromOffset(0, 13)
+						textLabel.Size = UDim2.new(1, -18, 1, 0)
+						hitButton.Size = UDim2.new(1, 0, 1, 0)
+					end
+				end
+
+				TrackConnection(rightLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(SyncAttachmentWidth))
+
+				local function RefreshToggleVisual()
+					if state then
+						boxGrad.Color = ColorSequence.new({
+							ColorSequenceKeypoint.new(0, argon.Theme.Accent),
+							ColorSequenceKeypoint.new(1, argon.Theme.AccentDark),
+						})
+						textLabel.TextColor3 = argon.Theme.TextPrimary
+					else
+						boxGrad.Color = ColorSequence.new({
+							ColorSequenceKeypoint.new(0, argon.Theme.ElementBg),
+							ColorSequenceKeypoint.new(1, DarkenColor(argon.Theme.ElementBg, 0.72)),
+						})
+						textLabel.TextColor3 = argon.Theme.TextSecondary
+					end
+				end
+
+				OnThemeChanged(function()
+					if row.Parent then
+						RefreshToggleVisual()
+					end
+				end)
+
+				local ToggleController = {}
+
+				function ToggleController:SetValue(newVal: boolean)
+					state = newVal == true
+					RefreshToggleVisual()
+					if tCfg.Flag then
+						argon.Flags[tCfg.Flag] = state
+					end
+					if tCfg.Callback then
+						task.spawn(tCfg.Callback, state)
+					end
+				end
+
+				function ToggleController:GetValue(): boolean
+					return state
+				end
+
+				function ToggleController:AddColorPicker(cpCfg: {
+					Flag: string?,
+					Default: Color3?,
+					Alpha: number?,
+					Title: string?,
+					Callback: ((color: Color3, alpha: number) -> ())?,
+				})
+					AttachColorPicker(row, rightStack, {
+						Flag = cpCfg.Flag,
+						Default = cpCfg.Default,
+						Alpha = cpCfg.Alpha,
+						Title = cpCfg.Title or labelText,
+						Callback = cpCfg.Callback,
+					})
+					SyncAttachmentWidth()
+					return ToggleController
+				end
+
+				function ToggleController:AddKeybind(kbCfg: {
+					Flag: string?,
+					Default: (Enum.KeyCode | Enum.UserInputType)?,
+					Mode: string?,
+					Callback: ((active: boolean) -> ())?,
+					OnChange: ((newKey: any) -> ())?,
+				})
+					AttachKeybindPill(row, rightStack, {
+						Flag = kbCfg.Flag,
+						Default = kbCfg.Default,
+						Mode = kbCfg.Mode,
+						Callback = function(active)
+							if (kbCfg.Mode or "Toggle") == "Toggle" then
+								ToggleController:SetValue(not state)
+							else
+								ToggleController:SetValue(active)
+							end
+							if kbCfg.Callback then
+								kbCfg.Callback(active)
+							end
+						end,
+						OnChange = kbCfg.OnChange,
+					})
+					SyncAttachmentWidth()
+					return ToggleController
+				end
+
+				TrackConnection(hitButton.MouseButton1Click:Connect(function()
+					ToggleController:SetValue(not state)
+				end))
+
+				TrackConnection(hitButton.MouseEnter:Connect(function()
+					if not state then
+						textLabel.TextColor3 = argon.Theme.TextPrimary
+					end
+				end))
+
+				TrackConnection(hitButton.MouseLeave:Connect(function()
+					if not state then
+						textLabel.TextColor3 = argon.Theme.TextSecondary
+					end
+				end))
+
+				if tCfg.Flag then
+					argon.Flags[tCfg.Flag] = state
+					argon.Items[tCfg.Flag] = ToggleController
+				end
+
+				return ToggleController
+			end
+
+			export type ColorRowConfig = {
+				Name: string?,
+				Text: string?,
+				Flag: string?,
+				Default: Color3?,
+				Alpha: number?,
+				Callback: ((color: Color3, alpha: number) -> ())?,
+			}
+
+			function GroupObj:AddColorPicker(cCfg: ColorRowConfig)
+				local labelText = cCfg.Text or cCfg.Name or "Color"
+
+				local row = Create("Frame", {
+					Name = "ColorRow_" .. labelText,
+					LayoutOrder = NextOrder(),
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, 0, 0, 16),
+					ZIndex = 16,
+					Parent = itemContainer,
+				})
+
+				local textLabel = Create("TextLabel", {
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(0, 0),
+					Size = UDim2.new(1, -30, 1, 0),
+					Font = argon.Font,
+					Text = labelText,
+					TextColor3 = argon.Theme.TextSecondary,
+					TextSize = 12,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ZIndex = 17,
+					Parent = row,
+				})
+
+				OnThemeChanged(function()
+					if textLabel.Parent then
+						textLabel.TextColor3 = argon.Theme.TextSecondary
+					end
+				end)
+
+				local rightStack = Create("Frame", {
+					AnchorPoint = Vector2.new(1, 0.5),
+					BackgroundTransparency = 1,
+					Position = UDim2.new(1, 0, 0.5, 0),
+					Size = UDim2.fromOffset(28, 13),
+					ZIndex = 17,
+					Parent = row,
+				}, {
+					Create("UIListLayout", {
+						FillDirection = Enum.FillDirection.Horizontal,
+						HorizontalAlignment = Enum.HorizontalAlignment.Right,
+						VerticalAlignment = Enum.VerticalAlignment.Center,
+						Padding = UDim.new(0, 5),
+					}),
+				})
+
+				return AttachColorPicker(row, rightStack, {
+					Flag = cCfg.Flag,
+					Default = cCfg.Default,
+					Alpha = cCfg.Alpha,
+					Title = labelText,
+					Callback = cCfg.Callback,
+				})
+			end
+
+			export type SliderConfig = {
+				Name: string?,
+				Text: string?,
+				Flag: string?,
+				Min: number?,
+				Max: number?,
+				Default: number?,
+				Step: number?,
+				Decimals: number?,
+				Suffix: string?,
+				Callback: ((val: number) -> ())?,
+			}
+
+			function GroupObj:AddSlider(sCfg: SliderConfig)
+				local labelText = sCfg.Text or sCfg.Name or "Slider"
+				local minVal = sCfg.Min or 0
+				local maxVal = sCfg.Max or 100
+				local decimals = sCfg.Decimals or 0
+				local step = sCfg.Step or (1 / (10 ^ decimals))
+				local suffix = sCfg.Suffix or ""
+				local currentVal = math.clamp(sCfg.Default or minVal, minVal, maxVal)
+
+				local holder = Create("Frame", {
+					Name = "Slider_" .. labelText,
+					LayoutOrder = NextOrder(),
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, 0, 0, 28),
+					ZIndex = 16,
+					Parent = itemContainer,
+				})
+
+				local titleLbl = Create("TextLabel", {
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(0, 0),
+					Size = UDim2.new(1, 0, 0, 13),
+					Font = argon.Font,
+					Text = labelText,
+					TextColor3 = argon.Theme.TextSecondary,
+					TextSize = 12,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ZIndex = 17,
+					Parent = holder,
+				})
+
+				local minusBtn = Create("TextButton", {
+					Name = "MinusStep",
+					AutoButtonColor = false,
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(0, 13),
+					Size = UDim2.fromOffset(18, 15),
+					Font = argon.Font,
+					Text = "-",
+					TextColor3 = argon.Theme.TextMuted,
+					TextSize = 12,
+					ZIndex = 18,
+					Parent = holder,
+				})
+
+				local plusBtn = Create("TextButton", {
+					Name = "PlusStep",
+					AnchorPoint = Vector2.new(1, 0),
+					AutoButtonColor = false,
+					BackgroundTransparency = 1,
+					Position = UDim2.new(1, 0, 0, 13),
+					Size = UDim2.fromOffset(18, 15),
+					Font = argon.Font,
+					Text = "+",
+					TextColor3 = argon.Theme.TextMuted,
+					TextSize = 12,
+					ZIndex = 18,
+					Parent = holder,
+				})
+
+				local trackHitbox = Create("TextButton", {
+					Name = "TrackHitbox",
+					AutoButtonColor = false,
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(20, 13),
+					Size = UDim2.new(1, -40, 0, 15),
+					Text = "",
+					ZIndex = 17,
+					Parent = holder,
+				})
+
+				local trackBar = Create("Frame", {
+					Name = "Track",
+					AnchorPoint = Vector2.new(0, 0.5),
+					BackgroundColor3 = argon.Theme.ElementBg,
+					Position = UDim2.new(0, 0, 0.5, 0),
+					Size = UDim2.new(1, 0, 0, 5),
+					ZIndex = 17,
+					Parent = trackHitbox,
+				})
+				ApplyCrispBorder(trackBar, "BorderOuter", false)
+
+				local fillBar = Create("Frame", {
+					Name = "Fill",
+					BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+					BorderSizePixel = 0,
+					Size = UDim2.new(0, 0, 1, 0),
+					ZIndex = 18,
+					Parent = trackBar,
+				})
+
+				local fillGrad = ApplyVerticalBevel(fillBar, argon.Theme.Accent, argon.Theme.AccentDark)
+
+				local valueLabel = Create("TextLabel", {
+					Name = "InlineValue",
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					AutomaticSize = Enum.AutomaticSize.X,
+					BackgroundTransparency = 1,
+					Position = UDim2.new(0, 0, 0.5, 0),
+					Size = UDim2.fromOffset(0, 12),
+					Font = argon.Font,
+					Text = "",
+					TextColor3 = argon.Theme.TextPrimary,
+					TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
+					TextStrokeTransparency = 0.15,
+					TextSize = 11,
+					ZIndex = 20,
+					Parent = trackBar,
+				})
+
+				local function FormatNumber(n: number): string
+					local fmt = string.format("%." .. tostring(decimals) .. "f", n)
+					if decimals > 0 then
+						fmt = fmt:gsub("%.?0+$", "")
+					end
+					if fmt == "-0" then
+						fmt = "0"
+					end
+					return fmt .. suffix
+				end
+
+				local function RefreshSliderVisual()
+					local alpha = math.clamp((currentVal - minVal) / math.max(1e-6, maxVal - minVal), 0, 1)
+					fillBar.Size = UDim2.new(alpha, 0, 1, 0)
+					local txt = FormatNumber(currentVal)
+					valueLabel.Text = txt
+
+					local anchorX = alpha
+					if alpha < 0.12 then
+						anchorX = 0
+					elseif alpha > 0.88 then
+						anchorX = 1
+					else
+						anchorX = 0.5
+					end
+					valueLabel.AnchorPoint = Vector2.new(anchorX, 0.5)
+					valueLabel.Position = UDim2.new(alpha, 0, 0.5, 0)
+
+					fillGrad.Color = ColorSequence.new({
+						ColorSequenceKeypoint.new(0, argon.Theme.Accent),
+						ColorSequenceKeypoint.new(1, argon.Theme.AccentDark),
+					})
+				end
+				RefreshSliderVisual()
+
+				OnThemeChanged(function()
+					if not holder.Parent then
+						return
+					end
+					titleLbl.TextColor3 = argon.Theme.TextSecondary
+					minusBtn.TextColor3 = argon.Theme.TextMuted
+					plusBtn.TextColor3 = argon.Theme.TextMuted
+					trackBar.BackgroundColor3 = argon.Theme.ElementBg
+					valueLabel.TextColor3 = argon.Theme.TextPrimary
+					RefreshSliderVisual()
+				end)
+
+				local SliderController = {}
+
+				function SliderController:SetValue(newVal: number)
+					local snapped = math.round((newVal - minVal) / step) * step + minVal
+					local mult = 10 ^ decimals
+					currentVal = math.clamp(math.round(snapped * mult) / mult, minVal, maxVal)
+					RefreshSliderVisual()
+					if sCfg.Flag then
+						argon.Flags[sCfg.Flag] = currentVal
+					end
+					if sCfg.Callback then
+						task.spawn(sCfg.Callback, currentVal)
+					end
+				end
+
+				function SliderController:GetValue(): number
+					return currentVal
+				end
+
+				local draggingSlider = false
+				local frozenTrackLeft = 0
+				local frozenTrackWidth = 1
+
+				local function UpdateFromPointer(rawX: number)
+					local rel = math.clamp((rawX - frozenTrackLeft) / math.max(1, frozenTrackWidth), 0, 1)
+					SliderController:SetValue(minVal + (maxVal - minVal) * rel)
+				end
+
+				TrackConnection(trackHitbox.InputBegan:Connect(function(input)
+					if IsPointerDown(input) then
+						draggingSlider = true
+						frozenTrackLeft = trackBar.AbsolutePosition.X
+						frozenTrackWidth = math.max(1, trackBar.AbsoluteSize.X)
+						UpdateFromPointer(input.Position.X)
+					end
+				end))
+
+				TrackConnection(UserInputService.InputChanged:Connect(function(input)
+					if draggingSlider and IsPointerMove(input) then
+						UpdateFromPointer(input.Position.X)
+					end
+				end))
+
+				TrackConnection(UserInputService.InputEnded:Connect(function(input)
+					if IsPointerDown(input) then
+						draggingSlider = false
+					end
+				end))
+
+				TrackConnection(minusBtn.MouseButton1Click:Connect(function()
+					SliderController:SetValue(currentVal - step)
+				end))
+
+				TrackConnection(plusBtn.MouseButton1Click:Connect(function()
+					SliderController:SetValue(currentVal + step)
+				end))
+
+				if sCfg.Flag then
+					argon.Flags[sCfg.Flag] = currentVal
+					argon.Items[sCfg.Flag] = SliderController
+				end
+
+				return SliderController
+			end
+
+			export type DropdownConfig = {
+				Name: string?,
+				Text: string?,
+				Flag: string?,
+				Options: { string }?,
+				Items: { string }?,
+				Default: (string | { string })?,
+				Multi: boolean?,
+				AllowNull: boolean?,
+				Callback: ((val: any) -> ())?,
+			}
+
+			function GroupObj:AddDropdown(dCfg: DropdownConfig)
+				local labelText = dCfg.Text or dCfg.Name or "Dropdown"
+				local options: { string } = dCfg.Options or dCfg.Items or {}
+				local isMulti = dCfg.Multi == true
+
+				local selectedSingle: string? = nil
+				local selectedMulti: { [string]: boolean } = {}
+
+				if isMulti then
+					if type(dCfg.Default) == "table" then
+						for _, item in ipairs(dCfg.Default) do
+							selectedMulti[item] = true
+						end
+					elseif type(dCfg.Default) == "string" and dCfg.Default ~= "" then
+						selectedMulti[dCfg.Default] = true
+					end
+				else
+					if type(dCfg.Default) == "string" then
+						selectedSingle = dCfg.Default
+					elseif not dCfg.AllowNull and #options > 0 then
+						selectedSingle = options[1]
+					end
+				end
+
+				local holder = Create("Frame", {
+					Name = "Dropdown_" .. labelText,
+					LayoutOrder = NextOrder(),
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, 0, 0, 34),
+					ZIndex = 16,
+					Parent = itemContainer,
+				})
+
+				local titleLbl = Create("TextLabel", {
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(4, 0),
+					Size = UDim2.new(1, -8, 0, 13),
+					Font = argon.Font,
+					Text = labelText,
+					TextColor3 = argon.Theme.TextSecondary,
+					TextSize = 12,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ZIndex = 17,
+					Parent = holder,
+				})
+
+				local boxBtn = Create("TextButton", {
+					Name = "DropdownBox",
+					AutoButtonColor = false,
+					BackgroundColor3 = argon.Theme.ElementBg,
+					Position = UDim2.fromOffset(4, 15),
+					Size = UDim2.new(1, -8, 0, 18),
+					Text = "",
+					ZIndex = 17,
+					Parent = holder,
+				})
+				ApplyCrispBorder(boxBtn, "BorderInner", true)
+				ApplyVerticalBevel(boxBtn, Color3.fromRGB(255, 255, 255), Color3.fromRGB(200, 200, 210))
+
+				local displayLbl = Create("TextLabel", {
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(6, 0),
+					Size = UDim2.new(1, -22, 1, 0),
+					Font = argon.Font,
+					Text = "",
+					TextColor3 = argon.Theme.TextPrimary,
+					TextSize = 12,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ZIndex = 18,
+					Parent = boxBtn,
+				})
+
+				local arrowLbl = Create("TextLabel", {
+					AnchorPoint = Vector2.new(1, 0),
+					BackgroundTransparency = 1,
+					Position = UDim2.new(1, -5, 0, 0),
+					Size = UDim2.new(0, 12, 1, 0),
+					Font = argon.Font,
+					Text = "v",
+					TextColor3 = argon.Theme.TextMuted,
+					TextSize = 10,
+					ZIndex = 18,
+					Parent = boxBtn,
+				})
+
+				local function FormatDisplayString(): string
+					if isMulti then
+						local activeList = {}
+						for _, opt in ipairs(options) do
+							if selectedMulti[opt] then
+								table.insert(activeList, opt)
+							end
+						end
+						if #activeList == 0 then
+							return "None"
+						end
+						return table.concat(activeList, ", ")
+					else
+						return selectedSingle or "None"
+					end
+				end
+
+				local function GetExportValue(): any
+					if isMulti then
+						local out = {}
+						for _, opt in ipairs(options) do
+							if selectedMulti[opt] then
+								table.insert(out, opt)
+							end
+						end
+						return out
+					end
+					return selectedSingle
+				end
+
+				local function RefreshDropdownText()
+					local txt = FormatDisplayString()
+					displayLbl.Text = txt
+					displayLbl.TextColor3 = (txt == "None") and argon.Theme.TextMuted or argon.Theme.TextPrimary
+				end
+				RefreshDropdownText()
+
+				OnThemeChanged(function()
+					if not holder.Parent then
+						return
+					end
+					titleLbl.TextColor3 = argon.Theme.TextSecondary
+					boxBtn.BackgroundColor3 = argon.Theme.ElementBg
+					arrowLbl.TextColor3 = argon.Theme.TextMuted
+					RefreshDropdownText()
+				end)
+
+				local listPopup: Frame? = nil
+				local function CloseList()
+					if listPopup and listPopup.Parent then
+						listPopup:Destroy()
+					end
+					listPopup = nil
+					if arrowLbl.Parent then
+						arrowLbl.Text = "v"
+						arrowLbl.TextColor3 = argon.Theme.TextMuted
+					end
+				end
+
+				local DropdownController = {}
+
+				function DropdownController:SetValue(val: any)
+					if isMulti then
+						table.clear(selectedMulti)
+						if type(val) == "table" then
+							for k, v in pairs(val) do
+								if type(k) == "number" and type(v) == "string" then
+									selectedMulti[v] = true
+								elseif type(k) == "string" and v == true then
+									selectedMulti[k] = true
+								end
+							end
+						elseif type(val) == "string" and val ~= "" then
+							selectedMulti[val] = true
+						end
+					else
+						selectedSingle = val
+					end
+					RefreshDropdownText()
+					local exported = GetExportValue()
+					if dCfg.Flag then
+						argon.Flags[dCfg.Flag] = exported
+					end
+					if dCfg.Callback then
+						task.spawn(dCfg.Callback, exported)
+					end
+				end
+
+				function DropdownController:GetValue(): any
+					return GetExportValue()
+				end
+
+				function DropdownController:SetOptions(newOptions: { string })
+					options = newOptions
+					CloseAllPopups()
+					RefreshDropdownText()
+				end
+
+				local function OpenList()
+					if listPopup and listPopup.Parent then
+						CloseAllPopups()
+						return
+					end
+					CloseAllPopups(CloseList)
+					arrowLbl.Text = "^"
+					arrowLbl.TextColor3 = argon.Theme.Accent
+
+					local sFactor = math.max(0.4, PopupScale.Scale)
+					local rawPos, rawSize = ScreenRect(boxBtn)
+					local absPos = rawPos / sFactor
+					local absSize = rawSize / sFactor
+					local vp = GetRawViewport() / sFactor
+					local itemHeight = UserInputService.TouchEnabled and 22 or 19
+					local headerHeight = isMulti and 20 or 0
+					local listBodyH = math.min(#options * itemHeight + 4, 152)
+					local totalHeight = listBodyH + headerHeight
+
+					local py = absPos.Y + absSize.Y + 2
+					if py + totalHeight > vp.Y - 8 and (absPos.Y - totalHeight - 2) > 8 then
+						py = absPos.Y - totalHeight - 2
+					end
+
+					local pop = Create("Frame", {
+						Name = "DropdownMenu",
+						BackgroundColor3 = argon.Theme.ElementBg,
+						Position = UDim2.fromOffset(absPos.X, py),
+						Size = UDim2.fromOffset(absSize.X, totalHeight),
+						ZIndex = 530,
+						Parent = PopupOverlay,
+					})
+					listPopup = pop
+					ApplyCrispBorder(pop, "BorderInner", true)
+
+					local optionCheckFrames: { [string]: Frame } = {}
+					local optionButtons: { [string]: TextButton } = {}
+
+					local function SyncMultiRowVisuals()
+						for _, opt in ipairs(options) do
+							local active = selectedMulti[opt] == true
+							local btn = optionButtons[opt]
+							local chk = optionCheckFrames[opt]
+							if btn then
+								btn.TextColor3 = active and argon.Theme.TextPrimary or argon.Theme.TextSecondary
+								btn.BackgroundColor3 = active and argon.Theme.ElementHover or argon.Theme.ElementBg
+							end
+							if chk then
+								chk.BackgroundColor3 = active and argon.Theme.Accent or argon.Theme.GroupBg
+							end
+						end
+					end
+
+					if isMulti then
+						local topBar = Create("Frame", {
+							BackgroundColor3 = argon.Theme.HeaderBg,
+							BorderSizePixel = 0,
+							Size = UDim2.new(1, 0, 0, headerHeight),
+							ZIndex = 532,
+							Parent = pop,
+						})
+
+						Create("Frame", {
+							BackgroundColor3 = argon.Theme.BorderInner,
+							BorderSizePixel = 0,
+							Position = UDim2.new(0, 0, 1, -1),
+							Size = UDim2.new(1, 0, 0, 1),
+							ZIndex = 533,
+							Parent = topBar,
+						})
+
+						local allBtn = Create("TextButton", {
+							AutoButtonColor = false,
+							BackgroundTransparency = 1,
+							Position = UDim2.fromOffset(6, 0),
+							Size = UDim2.fromOffset(28, headerHeight),
+							Font = argon.Font,
+							Text = "All",
+							TextColor3 = argon.Theme.TextMuted,
+							TextSize = 11,
+							TextXAlignment = Enum.TextXAlignment.Left,
+							ZIndex = 533,
+							Parent = topBar,
+						})
+
+						local clearBtn = Create("TextButton", {
+							AutoButtonColor = false,
+							BackgroundTransparency = 1,
+							Position = UDim2.fromOffset(36, 0),
+							Size = UDim2.fromOffset(42, headerHeight),
+							Font = argon.Font,
+							Text = "Clear",
+							TextColor3 = argon.Theme.TextMuted,
+							TextSize = 11,
+							TextXAlignment = Enum.TextXAlignment.Left,
+							ZIndex = 533,
+							Parent = topBar,
+						})
+
+						local doneBtn = Create("TextButton", {
+							AnchorPoint = Vector2.new(1, 0),
+							AutoButtonColor = false,
+							BackgroundTransparency = 1,
+							Position = UDim2.new(1, -6, 0, 0),
+							Size = UDim2.fromOffset(44, headerHeight),
+							Font = argon.Font,
+							Text = "Done x",
+							TextColor3 = argon.Theme.Accent,
+							TextSize = 11,
+							TextXAlignment = Enum.TextXAlignment.Right,
+							ZIndex = 533,
+							Parent = topBar,
+						})
+
+						allBtn.MouseButton1Click:Connect(function()
+							for _, opt in ipairs(options) do
+								selectedMulti[opt] = true
+							end
+							SyncMultiRowVisuals()
+							RefreshDropdownText()
+							local exported = GetExportValue()
+							if dCfg.Flag then
+								argon.Flags[dCfg.Flag] = exported
+							end
+							if dCfg.Callback then
+								task.spawn(dCfg.Callback, exported)
+							end
+						end)
+
+						clearBtn.MouseButton1Click:Connect(function()
+							table.clear(selectedMulti)
+							SyncMultiRowVisuals()
+							RefreshDropdownText()
+							local exported = GetExportValue()
+							if dCfg.Flag then
+								argon.Flags[dCfg.Flag] = exported
+							end
+							if dCfg.Callback then
+								task.spawn(dCfg.Callback, exported)
+							end
+						end)
+
+						doneBtn.MouseButton1Click:Connect(function()
+							CloseAllPopups()
+						end)
+					end
+
+					local scroll = Create("ScrollingFrame", {
+						BackgroundTransparency = 1,
+						BorderSizePixel = 0,
+						Position = UDim2.fromOffset(2, headerHeight + 2),
+						Size = UDim2.new(1, -4, 1, -(headerHeight + 4)),
+						CanvasSize = UDim2.fromOffset(0, #options * itemHeight),
+						ScrollBarThickness = 2,
+						ScrollBarImageColor3 = argon.Theme.Accent,
+						ZIndex = 531,
+						Parent = pop,
+					}, {
+						Create("UIListLayout", {
+							SortOrder = Enum.SortOrder.LayoutOrder,
+						}),
+					})
+
+					for idx, opt in ipairs(options) do
+						local isSelected = isMulti and (selectedMulti[opt] == true) or (selectedSingle == opt)
+
+						local optBtn = Create("TextButton", {
+							LayoutOrder = idx,
+							AutoButtonColor = false,
+							BackgroundColor3 = isSelected and argon.Theme.ElementHover or argon.Theme.ElementBg,
+							BorderSizePixel = 0,
+							Size = UDim2.new(1, 0, 0, itemHeight),
+							Font = argon.Font,
+							Text = isMulti and ("      " .. opt) or ("  " .. opt),
+							TextColor3 = isSelected
+								and (isMulti and argon.Theme.TextPrimary or argon.Theme.Accent)
+								or argon.Theme.TextSecondary,
+							TextSize = 12,
+							TextTruncate = Enum.TextTruncate.AtEnd,
+							TextXAlignment = Enum.TextXAlignment.Left,
+							ZIndex = 532,
+							Parent = scroll,
+						})
+						optionButtons[opt] = optBtn
+
+						if isMulti then
+							local miniBox = Create("Frame", {
+								AnchorPoint = Vector2.new(0, 0.5),
+								BackgroundColor3 = isSelected and argon.Theme.Accent or argon.Theme.GroupBg,
+								Position = UDim2.new(0, 6, 0.5, 0),
+								Size = UDim2.fromOffset(7, 7),
+								ZIndex = 533,
+								Parent = optBtn,
+							})
+							ApplyCrispBorder(miniBox, "BorderOuter", false)
+							optionCheckFrames[opt] = miniBox
+						end
+
+						optBtn.MouseEnter:Connect(function()
+							optBtn.BackgroundColor3 = argon.Theme.ElementHover
+						end)
+
+						optBtn.MouseLeave:Connect(function()
+							local activeNow = isMulti and (selectedMulti[opt] == true) or (selectedSingle == opt)
+							optBtn.BackgroundColor3 = activeNow and argon.Theme.ElementHover or argon.Theme.ElementBg
+						end)
+
+						optBtn.MouseButton1Click:Connect(function()
+							if isMulti then
+								selectedMulti[opt] = not selectedMulti[opt]
+								SyncMultiRowVisuals()
+								RefreshDropdownText()
+								local exported = GetExportValue()
+								if dCfg.Flag then
+									argon.Flags[dCfg.Flag] = exported
+								end
+								if dCfg.Callback then
+									task.spawn(dCfg.Callback, exported)
+								end
+							else
+								if selectedSingle == opt and dCfg.AllowNull then
+									DropdownController:SetValue(nil)
+								else
+									DropdownController:SetValue(opt)
+								end
+								CloseAllPopups()
+							end
+						end)
+					end
+				end
+
+				TrackConnection(boxBtn.MouseButton1Click:Connect(OpenList))
+
+				if dCfg.Flag then
+					argon.Flags[dCfg.Flag] = GetExportValue()
+					argon.Items[dCfg.Flag] = DropdownController
+				end
+
+				return DropdownController
+			end
+
+			export type ButtonConfig = {
+				Name: string?,
+				Text: string?,
+				Confirm: boolean?,
+				ConfirmText: string?,
+				Callback: (() -> ())?,
+			}
+
+			function GroupObj:AddButton(bCfg: ButtonConfig)
+				local labelText = bCfg.Text or bCfg.Name or "Button"
+
+				local holder = Create("Frame", {
+					Name = "Button_" .. labelText,
+					LayoutOrder = NextOrder(),
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, 0, 0, 20),
+					ZIndex = 16,
+					Parent = itemContainer,
+				})
+
+				local btn = Create("TextButton", {
+					AutoButtonColor = false,
+					BackgroundColor3 = argon.Theme.ElementBg,
+					Position = UDim2.fromOffset(4, 1),
+					Size = UDim2.new(1, -8, 0, 18),
+					Font = argon.Font,
+					Text = labelText,
+					TextColor3 = argon.Theme.TextPrimary,
+					TextSize = 12,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					ZIndex = 17,
+					Parent = holder,
+				})
+				ApplyCrispBorder(btn, "BorderInner", true)
+				ApplyVerticalBevel(btn, Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 190, 200))
+
+				OnThemeChanged(function()
+					if btn.Parent then
+						btn.BackgroundColor3 = argon.Theme.ElementBg
+						btn.TextColor3 = argon.Theme.TextPrimary
+					end
+				end)
+
+				local confirming = false
+				TrackConnection(btn.MouseEnter:Connect(function()
+					btn.BackgroundColor3 = argon.Theme.ElementHover
+				end))
+
+				TrackConnection(btn.MouseLeave:Connect(function()
+					btn.BackgroundColor3 = argon.Theme.ElementBg
+					if confirming then
+						confirming = false
+						btn.Text = labelText
+						btn.TextColor3 = argon.Theme.TextPrimary
+					end
+				end))
+
+				TrackConnection(btn.MouseButton1Click:Connect(function()
+					if bCfg.Confirm and not confirming then
+						confirming = true
+						btn.Text = bCfg.ConfirmText or ("Confirm " .. labelText .. "?")
+						btn.TextColor3 = argon.Theme.Warning
+						return
+					end
+					confirming = false
+					btn.Text = labelText
+					btn.TextColor3 = argon.Theme.Accent
+					task.delay(0.12, function()
+						if btn.Parent then
+							btn.TextColor3 = argon.Theme.TextPrimary
+						end
+					end)
+					if bCfg.Callback then
+						task.spawn(bCfg.Callback)
+					end
+				end))
+
+				local ButtonController = {}
+				function ButtonController:SetText(newText: string)
+					labelText = newText
+					btn.Text = newText
+				end
+				return ButtonController
+			end
+
+			export type InputConfig = {
+				Name: string?,
+				Text: string?,
+				Flag: string?,
+				Default: string?,
+				Placeholder: string?,
+				ClearOnFocus: boolean?,
+				Callback: ((val: string) -> ())?,
+			}
+
+			function GroupObj:AddInput(iCfg: InputConfig)
+				local labelText = iCfg.Text or iCfg.Name or "Input"
+				local currentText = iCfg.Default or ""
+
+				local holder = Create("Frame", {
+					Name = "Input_" .. labelText,
+					LayoutOrder = NextOrder(),
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, 0, 0, 34),
+					ZIndex = 16,
+					Parent = itemContainer,
+				})
+
+				local titleLbl = Create("TextLabel", {
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(4, 0),
+					Size = UDim2.new(1, -8, 0, 13),
+					Font = argon.Font,
+					Text = labelText,
+					TextColor3 = argon.Theme.TextSecondary,
+					TextSize = 12,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ZIndex = 17,
+					Parent = holder,
+				})
+
+				local boxWrap = Create("Frame", {
+					BackgroundColor3 = argon.Theme.ElementBg,
+					Position = UDim2.fromOffset(4, 15),
+					Size = UDim2.new(1, -8, 0, 18),
+					ZIndex = 17,
+					Parent = holder,
+				})
+				ApplyCrispBorder(boxWrap, "BorderInner", true)
+
+				local tb = Create("TextBox", {
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(6, 0),
+					Size = UDim2.new(1, -12, 1, 0),
+					ClearTextOnFocus = iCfg.ClearOnFocus == true,
+					Font = argon.Font,
+					PlaceholderColor3 = argon.Theme.TextMuted,
+					PlaceholderText = iCfg.Placeholder or "...",
+					Text = currentText,
+					TextColor3 = argon.Theme.TextPrimary,
+					TextSize = 12,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ZIndex = 18,
+					Parent = boxWrap,
+				})
+
+				OnThemeChanged(function()
+					if not holder.Parent then
+						return
+					end
+					titleLbl.TextColor3 = argon.Theme.TextSecondary
+					boxWrap.BackgroundColor3 = argon.Theme.ElementBg
+					tb.TextColor3 = argon.Theme.TextPrimary
+					tb.PlaceholderColor3 = argon.Theme.TextMuted
+				end)
+
+				local InputController = {}
+				function InputController:SetValue(newText: string)
+					currentText = tostring(newText or "")
+					tb.Text = currentText
+					if iCfg.Flag then
+						argon.Flags[iCfg.Flag] = currentText
+					end
+					if iCfg.Callback then
+						task.spawn(iCfg.Callback, currentText)
+					end
+				end
+
+				function InputController:GetValue(): string
+					return currentText
+				end
+
+				TrackConnection(tb.FocusLost:Connect(function()
+					InputController:SetValue(tb.Text)
+				end))
+
+				if iCfg.Flag then
+					argon.Flags[iCfg.Flag] = currentText
+					argon.Items[iCfg.Flag] = InputController
+				end
+
+				return InputController
+			end
+
+			export type KeybindRowConfig = {
+				Name: string?,
+				Text: string?,
+				Flag: string?,
+				Default: (Enum.KeyCode | Enum.UserInputType)?,
+				Mode: string?,
+				Callback: ((active: boolean) -> ())?,
+				OnChange: ((newKey: any) -> ())?,
+			}
+
+			function GroupObj:AddKeybind(kCfg: KeybindRowConfig)
+				local labelText = kCfg.Text or kCfg.Name or "Keybind"
+
+				local row = Create("Frame", {
+					Name = "KeybindRow_" .. labelText,
+					LayoutOrder = NextOrder(),
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, 0, 0, 16),
+					ZIndex = 16,
+					Parent = itemContainer,
+				})
+
+				local textLabel = Create("TextLabel", {
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(0, 0),
+					Size = UDim2.new(1, -54, 1, 0),
+					Font = argon.Font,
+					Text = labelText,
+					TextColor3 = argon.Theme.TextSecondary,
+					TextSize = 12,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ZIndex = 17,
+					Parent = row,
+				})
+
+				OnThemeChanged(function()
+					if textLabel.Parent then
+						textLabel.TextColor3 = argon.Theme.TextSecondary
+					end
+				end)
+
+				local rightStack = Create("Frame", {
+					AnchorPoint = Vector2.new(1, 0.5),
+					BackgroundTransparency = 1,
+					Position = UDim2.new(1, 0, 0.5, 0),
+					Size = UDim2.fromOffset(50, 13),
+					ZIndex = 17,
+					Parent = row,
+				}, {
+					Create("UIListLayout", {
+						FillDirection = Enum.FillDirection.Horizontal,
+						HorizontalAlignment = Enum.HorizontalAlignment.Right,
+						VerticalAlignment = Enum.VerticalAlignment.Center,
+					}),
+				})
+
+				return AttachKeybindPill(row, rightStack, kCfg)
+			end
+
+			function GroupObj:AddLabel(text: string)
+				local lbl = Create("TextLabel", {
+					LayoutOrder = NextOrder(),
+					BackgroundTransparency = 1,
+					Size = UDim2.new(1, 0, 0, 14),
+					Font = argon.Font,
+					Text = text,
+					TextColor3 = argon.Theme.TextSecondary,
+					TextSize = 12,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					ZIndex = 17,
+					Parent = itemContainer,
+				})
+
+				OnThemeChanged(function()
+					if lbl.Parent then
+						lbl.TextColor3 = argon.Theme.TextSecondary
+					end
+				end)
+
+				local LabelController = {}
+				function LabelController:SetText(newText: string)
+					lbl.Text = newText
+				end
+				return LabelController
+			end
+
+			function GroupObj:AddDivider()
+				local line = Create("Frame", {
+					LayoutOrder = NextOrder(),
+					BackgroundColor3 = argon.Theme.BorderGroup,
+					BorderSizePixel = 0,
+					Size = UDim2.new(1, 0, 0, 1),
+					ZIndex = 17,
+					Parent = itemContainer,
+				})
+				OnThemeChanged(function()
+					if line.Parent then
+						line.BackgroundColor3 = argon.Theme.BorderGroup
+					end
+				end)
+				return line
+			end
+
+			return GroupObj
+		end
+
+		function TabObj:BuildDefaultSettings(sCfg: SettingsSectionConfig?)
+			local cfg: SettingsSectionConfig = sCfg or {}
+			local includeInterface = cfg.IncludeInterface ~= false
+			local includeConfig    = cfg.IncludeConfig ~= false
+
+			local showThemePreset  = cfg.ThemePreset ~= false
+			local showAccentColor  = cfg.AccentColor ~= false
+			local showNotifyPos    = cfg.NotificationPosition ~= false
+			local showUIScale      = cfg.UIScale ~= false
+			local showMenuKey      = cfg.MenuKeybind ~= false
+			local showUnload       = cfg.UnloadButton ~= false
+
+			local sections = {
+				Interface = nil :: any,
+				Configuration = nil :: any,
+				Controls = {} :: { [string]: any },
+			}
+
+			if includeInterface then
+				local themeGroup = self:AddGroupbox(cfg.InterfaceTitle or "Interface", cfg.InterfaceSide or "Left")
+				sections.Interface = themeGroup
+
+				if showThemePreset then
+					sections.Controls.ThemePreset = themeGroup:AddDropdown({
+						Name = "Theme preset",
+						Flag = "__argon_theme_preset",
+						Options = { "Argon", "Crimson", "Emerald", "Ice" },
+						Default = "Argon",
+						Callback = function(presetName)
+							argon:SetTheme(presetName)
+						end,
+					})
+				end
+
+				if showAccentColor then
+					sections.Controls.AccentColor = themeGroup:AddColorPicker({
+						Name = "Accent color",
+						Flag = "__argon_accent_color",
+						Default = argon.Theme.Accent,
+						Callback = function(col)
+							argon:SetTheme({
+								Accent = col,
+								AccentDark = DarkenColor(col, 0.65),
+							})
+						end,
+					})
+				end
+
+				if showNotifyPos then
+					sections.Controls.NotificationPosition = themeGroup:AddDropdown({
+						Name = "Notification position",
+						Flag = "__argon_notify_pos",
+						Options = {
+							"TopRight",
+							"TopLeft",
+							"BottomRight",
+							"BottomLeft",
+							"TopCenter",
+							"BottomCenter",
+						},
+						Default = argon.NotificationPosition,
+						Callback = function(pos)
+							argon:SetNotificationPosition(pos)
+						end,
+					})
+				end
+
+				if showUIScale then
+					sections.Controls.UIScale = themeGroup:AddSlider({
+						Name = "UI Scale",
+						Flag = "__argon_ui_scale",
+						Min = 0.6,
+						Max = 1.4,
+						Decimals = 2,
+						Default = argon.Scale,
+						Callback = function(s)
+							argon.AutoScale = false
+							argon:SetScale(s, false)
+						end,
+					})
+				end
+
+				if showMenuKey then
+					sections.Controls.MenuKeybind = themeGroup:AddKeybind({
+						Name = "Menu toggle key",
+						Flag = "__argon_menu_key",
+						Default = WindowObj.ToggleKey,
+						OnChange = function(newKey)
+							if newKey and newKey.EnumType == Enum.KeyCode then
+								WindowObj.ToggleKey = newKey
+							end
+						end,
+					})
+				end
+
+				if showUnload then
+					sections.Controls.UnloadButton = themeGroup:AddButton({
+						Name = "Unload interface",
+						Confirm = true,
+						Callback = function()
+							argon:Unload()
+						end,
+					})
+				end
+			end
+
+			if includeConfig then
+				local cfgGroup = self:AddGroupbox(cfg.ConfigTitle or "Configuration", cfg.ConfigSide or "Right")
+				sections.Configuration = cfgGroup
+
+				local profileName = "default"
+				local profileDrop: any
+
+				sections.Controls.ProfileName = cfgGroup:AddInput({
+					Name = "Profile name",
+					Default = "default",
+					Placeholder = "enter config name",
+					Callback = function(txt)
+						profileName = txt
+					end,
+				})
+
+				profileDrop = cfgGroup:AddDropdown({
+					Name = "Saved profiles",
+					Options = argon:ListConfigs(),
+					Default = "default",
+					Callback = function(selected)
+						if type(selected) == "string" and selected ~= "" then
+							profileName = selected
+						end
+					end,
+				})
+				sections.Controls.SavedProfiles = profileDrop
+
+				sections.Controls.SaveButton = cfgGroup:AddButton({
+					Name = "Save config",
+					Callback = function()
+						local ok, err = argon:SaveConfig(profileName)
+						if ok then
+							profileDrop:SetOptions(argon:ListConfigs())
+							argon:Notify({ Title = "Configuration", Content = "Saved profile '" .. profileName .. "'." })
+						else
+							argon:Notify({ Title = "Config Error", Content = tostring(err), Color = argon.Theme.Danger })
+						end
+					end,
+				})
+
+				sections.Controls.LoadButton = cfgGroup:AddButton({
+					Name = "Load config",
+					Callback = function()
+						local ok, err = argon:LoadConfig(profileName)
+						if ok then
+							argon:Notify({ Title = "Configuration", Content = "Loaded profile '" .. profileName .. "'." })
+						else
+							argon:Notify({ Title = "Config Error", Content = tostring(err), Color = argon.Theme.Danger })
+						end
+					end,
+				})
+			end
+
+			return sections
+		end
+
+		TabObj.BuildThemeAndConfigSections = TabObj.BuildDefaultSettings
+
+		return TabObj
+	end
+
+	return WindowObj
+end
+
+function argon:Unload()
+	if self.Unloaded then
+		return
+	end
+	self.Unloaded = true
+	CloseAllPopups()
+
+	for _, conn in ipairs(self.Connections) do
+		if conn and conn.Connected then
+			pcall(function()
+				conn:Disconnect()
+			end)
+		end
+	end
+	table.clear(self.Connections)
+	table.clear(self.ThemeHooks)
+	table.clear(self.ScaleHooks)
+	table.clear(self.Items)
+
+	if ScreenGui and ScreenGui.Parent then
+		ScreenGui:Destroy()
+	end
+	if shared.argon == self then
+		shared.argon = nil
+	end
+end
+
+shared.argon = argon
+return argon
