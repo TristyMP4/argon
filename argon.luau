@@ -16,12 +16,72 @@ local LocalPlayer = Players.LocalPlayer
 
 local cloneref   = (getfenv() :: any).cloneref
 local gethui     = (getfenv() :: any).gethui
+local getgenv    = (getfenv() :: any).getgenv
 local isfile     = (getfenv() :: any).isfile
 local isfolder   = (getfenv() :: any).isfolder
 local makefolder = (getfenv() :: any).makefolder
 local writefile  = (getfenv() :: any).writefile
 local readfile   = (getfenv() :: any).readfile
 local listfiles  = (getfenv() :: any).listfiles
+
+local LibraryExecutorFunctions = {
+	"gethui",
+	"cloneref",
+	"isfile",
+	"isfolder",
+	"makefolder",
+	"writefile",
+	"readfile",
+	"listfiles",
+}
+
+local FileSystemFunctions = {
+	"isfile",
+	"isfolder",
+	"makefolder",
+	"writefile",
+	"readfile",
+	"listfiles",
+}
+
+local function ResolveExecutorFunction(path: string): boolean
+	local roots = {}
+	if type(getgenv) == "function" then
+		local ok, genv = pcall(getgenv)
+		if ok and type(genv) == "table" then
+			table.insert(roots, genv)
+		end
+	end
+	table.insert(roots, getfenv())
+	table.insert(roots, _G)
+
+	for _, root in ipairs(roots) do
+		local cur: any = root
+		local found = true
+		for segment in path:gmatch("[^%.]+") do
+			if type(cur) == "table" and cur[segment] ~= nil then
+				cur = cur[segment]
+			else
+				found = false
+				break
+			end
+		end
+		if found and (type(cur) == "function" or type(cur) == "table") then
+			return true
+		end
+	end
+	return false
+end
+
+local function GetMissingFunctions(fnList: { string }): { string }
+	local missing = {}
+	for _, fnName in ipairs(fnList) do
+		if not ResolveExecutorFunction(fnName) then
+			table.insert(missing, fnName)
+		end
+	end
+	return missing
+end
 
 local HasFileSystem = (
 	type(isfile) == "function"
@@ -640,6 +700,12 @@ end
 
 function argon:SaveConfig(name: string): (boolean, string?)
 	if not HasFileSystem then
+		local missing = GetMissingFunctions(FileSystemFunctions)
+		self:ExecutorWarning({
+			Title = "Unsupported Executor",
+			Feature = "Config Saving",
+			Functions = #missing > 0 and missing or FileSystemFunctions,
+		})
 		return false, "Executor filesystem unavailable"
 	end
 	local clean = name:gsub("[^%w_%-]", "")
@@ -647,26 +713,63 @@ function argon:SaveConfig(name: string): (boolean, string?)
 		return false, "Invalid profile name"
 	end
 	local dir = self.Folder .. "/configs"
-	if not isfolder(self.Folder) then
-		makefolder(self.Folder)
+	local ok, err = pcall(function()
+		if not isfolder(self.Folder) then
+			makefolder(self.Folder)
+		end
+		if not isfolder(dir) then
+			makefolder(dir)
+		end
+		writefile(dir .. "/" .. clean .. ".json", self:GetConfigJSON())
+	end)
+	if not ok then
+		self:ExecutorWarning({
+			Title = "Executor Function Failure",
+			Feature = "Config Saving",
+			Functions = { "isfolder", "makefolder", "writefile" },
+			Content = "Filesystem call failed at runtime: " .. tostring(err),
+		})
+		return false, tostring(err)
 	end
-	if not isfolder(dir) then
-		makefolder(dir)
-	end
-	writefile(dir .. "/" .. clean .. ".json", self:GetConfigJSON())
 	return true, nil
 end
 
 function argon:LoadConfig(name: string): (boolean, string?)
 	if not HasFileSystem then
+		local missing = GetMissingFunctions(FileSystemFunctions)
+		self:ExecutorWarning({
+			Title = "Unsupported Executor",
+			Feature = "Config Loading",
+			Functions = #missing > 0 and missing or FileSystemFunctions,
+		})
 		return false, "Executor filesystem unavailable"
 	end
 	local clean = name:gsub("[^%w_%-]", "")
 	local path = self.Folder .. "/configs/" .. clean .. ".json"
-	if not isfile(path) then
+	local okCheck, exists = pcall(isfile, path)
+	if not okCheck then
+		self:ExecutorWarning({
+			Title = "Executor Function Failure",
+			Feature = "Config Loading",
+			Functions = { "isfile", "readfile" },
+			Content = "Filesystem check failed at runtime: " .. tostring(exists),
+		})
+		return false, tostring(exists)
+	end
+	if not exists then
 		return false, "Profile not found: " .. clean
 	end
-	return self:LoadConfigJSON(readfile(path))
+	local okRead, raw = pcall(readfile, path)
+	if not okRead then
+		self:ExecutorWarning({
+			Title = "Executor Function Failure",
+			Feature = "Config Loading",
+			Functions = { "readfile" },
+			Content = "Failed reading config file: " .. tostring(raw),
+		})
+		return false, tostring(raw)
+	end
+	return self:LoadConfigJSON(raw)
 end
 
 function argon:ListConfigs(): { string }
@@ -984,6 +1087,77 @@ function argon:MessageBox(cfg: MessageBoxConfig)
 			end
 		end))
 	end
+end
+
+export type ExecutorWarningConfig = {
+	Title: string?,
+	Content: string?,
+	Feature: string?,
+	Functions: { string }?,
+	Check: boolean?,
+	UnloadOption: boolean?,
+	ContinueText: string?,
+	OnContinue: (() -> ())?,
+}
+
+function argon:ExecutorWarning(cfgOrList: ExecutorWarningConfig | { string }): (boolean, { string })
+	local isArray = type(cfgOrList) == "table" and (cfgOrList :: any)[1] ~= nil
+	local cfg: ExecutorWarningConfig = isArray
+			and { Functions = cfgOrList :: { string }, Check = false }
+		or (cfgOrList :: ExecutorWarningConfig)
+
+	local rawList = cfg.Functions or {}
+	local targetList = cfg.Check and GetMissingFunctions(rawList) or rawList
+	if #targetList == 0 then
+		return true, {}
+	end
+
+	local bulletLines = {}
+	for _, fnName in ipairs(targetList) do
+		table.insert(bulletLines, " - " .. tostring(fnName))
+	end
+
+	local headerLine = cfg.Content
+		or (
+			cfg.Feature
+				and ("Your executor does not support the following functions required for " .. cfg.Feature .. ":")
+			or "Your current executor does not support the following functions:"
+		)
+
+	local bodyText = headerLine .. "\n\n" .. table.concat(bulletLines, "\n")
+
+	local buttons: { MessageBoxButton } = {
+		{
+			Text = cfg.ContinueText or "Continue",
+			Primary = true,
+			Callback = cfg.OnContinue,
+		},
+	}
+
+	if cfg.UnloadOption then
+		table.insert(buttons, {
+			Text = "Unload",
+			Danger = true,
+			Callback = function()
+				self:Unload()
+			end,
+		})
+	end
+
+	self:MessageBox({
+		Title = cfg.Title or "Executor Unsupported",
+		Content = bodyText,
+		Buttons = buttons,
+	})
+
+	return false, targetList
+end
+
+function argon:CheckExecutor(requiredFunctions: { string }?, options: ExecutorWarningConfig?): (boolean, { string })
+	local opts: ExecutorWarningConfig = options and table.clone(options) or {}
+	opts.Functions = requiredFunctions or opts.Functions or LibraryExecutorFunctions
+	opts.Check = true
+	return self:ExecutorWarning(opts)
 end
 
 local function AttachColorPicker(
@@ -1511,6 +1685,8 @@ export type WindowConfig = {
 	MobileToggle: boolean?,
 	AutoScale: boolean?,
 	NotificationPosition: (NotificationAnchor | string)?,
+	CheckExecutor: boolean?,
+	RequiredFunctions: { string }?,
 }
 
 function argon:CreateWindow(cfg: WindowConfig?)
@@ -1526,6 +1702,24 @@ function argon:CreateWindow(cfg: WindowConfig?)
 	end
 	if opts.NotificationPosition then
 		self:SetNotificationPosition(opts.NotificationPosition)
+	end
+	if opts.CheckExecutor ~= false then
+		local checkList = table.clone(LibraryExecutorFunctions)
+		if type(opts.RequiredFunctions) == "table" then
+			for _, fnName in ipairs(opts.RequiredFunctions) do
+				if not table.find(checkList, fnName) then
+					table.insert(checkList, fnName)
+				end
+			end
+		end
+		task.defer(function()
+			if not self.Unloaded then
+				self:CheckExecutor(checkList, {
+					Title = "Executor Compatibility Warning",
+					Feature = "argon UI & script features",
+				})
+			end
+		end)
 	end
 
 	local initVp      = GetRawViewport()
@@ -2102,7 +2296,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 			Page = pageScroll,
 			LeftColumn = leftColumn,
 			RightColumn = rightColumn,
-			GroupCount = 0,
+			SectionCount = 0,
 		}
 
 		function TabObj:UpdateColumnLayout(singleColumn: boolean)
@@ -2175,28 +2369,28 @@ function argon:CreateWindow(cfg: WindowConfig?)
 		end
 		RecalculateHeaderLayout()
 
-		export type GroupboxConfig = {
+		export type SectionConfig = {
 			Name: string?,
 			Title: string?,
 			Side: string?,
 		}
 
-		function TabObj:AddGroupbox(gbCfg: GroupboxConfig | string, sideArg: string?)
-			self.GroupCount += 1
-			local title = type(gbCfg) == "string" and gbCfg or (gbCfg.Title or gbCfg.Name or "Group")
-			local side = (type(gbCfg) == "table" and gbCfg.Side) or sideArg or "Left"
+		function TabObj:AddSection(secCfg: SectionConfig | string, sideArg: string?)
+			self.SectionCount += 1
+			local title = type(secCfg) == "string" and secCfg or (secCfg.Title or secCfg.Name or "Section")
+			local side = (type(secCfg) == "table" and secCfg.Side) or sideArg or "Left"
 			local parentCol = (side:lower() == "right") and self.RightColumn or self.LeftColumn
 
-			local groupBox = Create("Frame", {
-				Name = "Groupbox_" .. title,
-				LayoutOrder = self.GroupCount,
+			local sectionFrame = Create("Frame", {
+				Name = "Section_" .. title,
+				LayoutOrder = self.SectionCount,
 				BackgroundColor3 = argon.Theme.GroupBg,
 				Size = UDim2.new(1, 0, 0, 0),
 				AutomaticSize = Enum.AutomaticSize.Y,
 				ZIndex = 14,
 				Parent = parentCol,
 			})
-			ApplyCrispBorder(groupBox, "BorderGroup", true)
+			ApplyCrispBorder(sectionFrame, "BorderGroup", true)
 
 			local titleWidth = MeasureText(title, 12, argon.Font).X + 8
 			local titleMask = Create("Frame", {
@@ -2206,11 +2400,11 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				Position = UDim2.fromOffset(9, -7),
 				Size = UDim2.fromOffset(titleWidth, 13),
 				ZIndex = 16,
-				Parent = groupBox,
+				Parent = sectionFrame,
 			})
 
 			local titleLabel = Create("TextLabel", {
-				Name = "GroupTitle",
+				Name = "SectionTitle",
 				BackgroundTransparency = 1,
 				Position = UDim2.fromOffset(3, 0),
 				Size = UDim2.new(1, -6, 1, 0),
@@ -2229,7 +2423,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				Size = UDim2.new(1, 0, 0, 0),
 				AutomaticSize = Enum.AutomaticSize.Y,
 				ZIndex = 15,
-				Parent = groupBox,
+				Parent = sectionFrame,
 			}, {
 				Create("UIListLayout", {
 					Padding = UDim.new(0, 6),
@@ -2244,23 +2438,23 @@ function argon:CreateWindow(cfg: WindowConfig?)
 			})
 
 			OnThemeChanged(function()
-				if not groupBox.Parent then
+				if not sectionFrame.Parent then
 					return
 				end
-				groupBox.BackgroundColor3 = argon.Theme.GroupBg
+				sectionFrame.BackgroundColor3 = argon.Theme.GroupBg
 				titleMask.BackgroundColor3 = argon.Theme.GroupBg
 				titleLabel.TextColor3 = argon.Theme.TextPrimary
 			end)
 
-			local GroupObj = {
-				Instance = groupBox,
+			local SectionObj = {
+				Instance = sectionFrame,
 				Container = itemContainer,
 				ItemOrder = 0,
 			}
 
 			local function NextOrder(): number
-				GroupObj.ItemOrder += 1
-				return GroupObj.ItemOrder
+				SectionObj.ItemOrder += 1
+				return SectionObj.ItemOrder
 			end
 
 			export type ToggleConfig = {
@@ -2271,7 +2465,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				Callback: ((state: boolean) -> ())?,
 			}
 
-			function GroupObj:AddToggle(tCfg: ToggleConfig)
+			function SectionObj:AddToggle(tCfg: ToggleConfig)
 				local labelText = tCfg.Text or tCfg.Name or "Toggle"
 				local state = tCfg.Default == true
 
@@ -2477,7 +2671,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				Callback: ((color: Color3, alpha: number) -> ())?,
 			}
 
-			function GroupObj:AddColorPicker(cCfg: ColorRowConfig)
+			function SectionObj:AddColorPicker(cCfg: ColorRowConfig)
 				local labelText = cCfg.Text or cCfg.Name or "Color"
 
 				local row = Create("Frame", {
@@ -2547,7 +2741,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				Callback: ((val: number) -> ())?,
 			}
 
-			function GroupObj:AddSlider(sCfg: SliderConfig)
+			function SectionObj:AddSlider(sCfg: SliderConfig)
 				local labelText = sCfg.Text or sCfg.Name or "Slider"
 				local minVal = sCfg.Min or 0
 				local maxVal = sCfg.Max or 100
@@ -2782,7 +2976,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				Callback: ((val: any) -> ())?,
 			}
 
-			function GroupObj:AddDropdown(dCfg: DropdownConfig)
+			function SectionObj:AddDropdown(dCfg: DropdownConfig)
 				local labelText = dCfg.Text or dCfg.Name or "Dropdown"
 				local options: { string } = dCfg.Options or dCfg.Items or {}
 				local isMulti = dCfg.Multi == true
@@ -3216,7 +3410,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				Callback: (() -> ())?,
 			}
 
-			function GroupObj:AddButton(bCfg: ButtonConfig)
+			function SectionObj:AddButton(bCfg: ButtonConfig)
 				local labelText = bCfg.Text or bCfg.Name or "Button"
 
 				local holder = Create("Frame", {
@@ -3303,7 +3497,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				Callback: ((val: string) -> ())?,
 			}
 
-			function GroupObj:AddInput(iCfg: InputConfig)
+			function SectionObj:AddInput(iCfg: InputConfig)
 				local labelText = iCfg.Text or iCfg.Name or "Input"
 				local currentText = iCfg.Default or ""
 
@@ -3404,7 +3598,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				OnChange: ((newKey: any) -> ())?,
 			}
 
-			function GroupObj:AddKeybind(kCfg: KeybindRowConfig)
+			function SectionObj:AddKeybind(kCfg: KeybindRowConfig)
 				local labelText = kCfg.Text or kCfg.Name or "Keybind"
 
 				local row = Create("Frame", {
@@ -3454,7 +3648,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				return AttachKeybindPill(row, rightStack, kCfg)
 			end
 
-			function GroupObj:AddLabel(text: string)
+			function SectionObj:AddLabel(text: string)
 				local lbl = Create("TextLabel", {
 					LayoutOrder = NextOrder(),
 					BackgroundTransparency = 1,
@@ -3482,7 +3676,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				return LabelController
 			end
 
-			function GroupObj:AddDivider()
+			function SectionObj:AddDivider()
 				local line = Create("Frame", {
 					LayoutOrder = NextOrder(),
 					BackgroundColor3 = argon.Theme.BorderGroup,
@@ -3499,8 +3693,10 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				return line
 			end
 
-			return GroupObj
+			return SectionObj
 		end
+
+		TabObj.AddGroupbox = TabObj.AddSection
 
 		function TabObj:BuildDefaultSettings(sCfg: SettingsSectionConfig?)
 			local cfg: SettingsSectionConfig = sCfg or {}
@@ -3521,7 +3717,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 			}
 
 			if includeInterface then
-				local themeGroup = self:AddGroupbox(cfg.InterfaceTitle or "Interface", cfg.InterfaceSide or "Left")
+				local themeGroup = self:AddSection(cfg.InterfaceTitle or "Interface", cfg.InterfaceSide or "Left")
 				sections.Interface = themeGroup
 
 				if showThemePreset then
@@ -3609,7 +3805,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 			end
 
 			if includeConfig then
-				local cfgGroup = self:AddGroupbox(cfg.ConfigTitle or "Configuration", cfg.ConfigSide or "Right")
+				local cfgGroup = self:AddSection(cfg.ConfigTitle or "Configuration", cfg.ConfigSide or "Right")
 				sections.Configuration = cfgGroup
 
 				local profileName = "default"
