@@ -193,6 +193,9 @@ export type SettingsSectionConfig = {
 	IncludeConfig: boolean?,
 	ConfigImportExport: boolean?,
 	ImportExport: boolean?,
+	Folder: string?,
+	ConfigFolder: string?,
+	UniversalConfigs: boolean?,
 	InterfaceTitle: string?,
 	InterfaceSide: string?,
 	ConfigTitle: string?,
@@ -207,8 +210,11 @@ export type SettingsSectionConfig = {
 	InfoBannerScale: boolean?,
 	MenuKeybind: boolean?,
 	UnloadButton: boolean?,
+	UnloadSection: any?,
+	UnloadSide: string?,
 	UnloadText: string?,
 	UnloadConfirm: boolean?,
+	UnloadConfirmText: string?,
 	UnloadCallback: (() -> ())?,
 }
 
@@ -312,10 +318,12 @@ local argon = {
 	IsBindingKey         = false,
 	Unloaded             = false,
 	Folder               = "argon",
+	UniversalConfigs     = false,
 	Font                 = Enum.Font.Code,
 	Scale                = 1,
 	InfoBannerScale      = 1,
 	InfoBannerVisible    = true,
+	InfoBannerBoldName   = true,
 	AutoScale            = true,
 	NotificationPosition = "TopRight" :: NotificationAnchor,
 	CheckExecutor        = true,
@@ -323,6 +331,7 @@ local argon = {
 	AutoSave             = false,
 	AutoLoad             = false,
 	ActiveConfig         = "default",
+	UnloadCallback       = nil :: (() -> ())?,
 	_lastAutoSavedJSON   = "",
 }
 
@@ -731,6 +740,74 @@ end
 
 argon.SetInfoBarVisible = argon.SetInfoBannerVisible
 
+function argon:SetInfoBannerBoldName(state: boolean)
+	local bold = state == true
+	self.InfoBannerBoldName = bold
+	for _, bar in ipairs(self.InfoBars) do
+		if bar and bar.SetBoldName then
+			pcall(function()
+				bar:SetBoldName(bold)
+			end)
+		end
+	end
+end
+
+argon.SetInfoBarBoldName = argon.SetInfoBannerBoldName
+
+function argon:SetFolder(folderName: string)
+	if type(folderName) == "string" and folderName ~= "" then
+		self.Folder = folderName
+	end
+end
+
+argon.SetConfigFolder = argon.SetFolder
+
+function argon:SetUniversalConfigs(state: boolean)
+	self.UniversalConfigs = state == true
+end
+
+local function GetGameConfigScope(): string
+	local okGid, gid = pcall(function()
+		return tonumber(game.GameId) or 0
+	end)
+	if okGid and gid > 0 then
+		return tostring(gid)
+	end
+	local okPid, pid = pcall(function()
+		return tonumber(game.PlaceId) or 0
+	end)
+	if okPid and pid > 0 then
+		return "place_" .. tostring(pid)
+	end
+	return "universal"
+end
+
+function argon:GetConfigDirectory(): string
+	local baseFolder = (type(self.Folder) == "string" and self.Folder ~= "") and self.Folder or "argon"
+	if self.UniversalConfigs then
+		return baseFolder .. "/configs"
+	end
+	return baseFolder .. "/configs/" .. GetGameConfigScope()
+end
+
+function argon:GetPreferencesPath(): string
+	local baseFolder = (type(self.Folder) == "string" and self.Folder ~= "") and self.Folder or "argon"
+	if self.UniversalConfigs then
+		return baseFolder .. "/preferences.json"
+	end
+	return baseFolder .. "/configs/" .. GetGameConfigScope() .. "/preferences.json"
+end
+
+local function EnsureFolderHierarchy(dirPath: string)
+	local current = ""
+	for segment in dirPath:gmatch("[^/\\]+") do
+		current = (current == "") and segment or (current .. "/" .. segment)
+		if not isfolder(current) then
+			makefolder(current)
+		end
+	end
+end
+
 function argon:SetTheme(themeOverrides: { [string]: Color3 } | string)
 	local source: any = themeOverrides
 	if type(themeOverrides) == "string" then
@@ -751,6 +828,8 @@ end
 local ExcludedConfigFlags: { [string]: boolean } = {
 	__argon_profile_name = true,
 	__argon_saved_profiles = true,
+	__argon_config_name = true,
+	__argon_saved_configs = true,
 	__argon_config_autosave = true,
 	__argon_config_autoload = true,
 	__argon_import_json = true,
@@ -820,17 +899,12 @@ function argon:SaveConfig(name: string): (boolean, string?)
 		return false, "Executor filesystem unavailable"
 	end
 	local clean = name:gsub("[^%w_%-]", "")
-	if clean == "" then
-		return false, "Invalid profile name"
+	if clean == "" or clean:lower() == "preferences" then
+		return false, "Invalid config name"
 	end
-	local dir = self.Folder .. "/configs"
+	local dir = self:GetConfigDirectory()
 	local ok, err = pcall(function()
-		if not isfolder(self.Folder) then
-			makefolder(self.Folder)
-		end
-		if not isfolder(dir) then
-			makefolder(dir)
-		end
+		EnsureFolderHierarchy(dir)
 		writefile(dir .. "/" .. clean .. ".json", self:GetConfigJSON())
 	end)
 	if not ok then
@@ -856,7 +930,7 @@ function argon:LoadConfig(name: string): (boolean, string?)
 		return false, "Executor filesystem unavailable"
 	end
 	local clean = name:gsub("[^%w_%-]", "")
-	local path = self.Folder .. "/configs/" .. clean .. ".json"
+	local path = self:GetConfigDirectory() .. "/" .. clean .. ".json"
 	local okCheck, exists = pcall(isfile, path)
 	if not okCheck then
 		self:ExecutorWarning({
@@ -868,7 +942,7 @@ function argon:LoadConfig(name: string): (boolean, string?)
 		return false, tostring(exists)
 	end
 	if not exists then
-		return false, "Profile not found: " .. clean
+		return false, "Config not found: " .. clean
 	end
 	local okRead, raw = pcall(readfile, path)
 	if not okRead then
@@ -898,13 +972,13 @@ function argon:DeleteConfig(name: string): (boolean, string?)
 		return false, "Executor file deletion unavailable"
 	end
 	local clean = type(name) == "string" and name:gsub("[^%w_%-]", "") or ""
-	if clean == "" then
-		return false, "Select a valid profile to delete"
+	if clean == "" or clean:lower() == "preferences" then
+		return false, "Select a valid config to delete"
 	end
-	local path = self.Folder .. "/configs/" .. clean .. ".json"
+	local path = self:GetConfigDirectory() .. "/" .. clean .. ".json"
 	local okCheck, exists = pcall(isfile, path)
 	if not okCheck or not exists then
-		return false, "Profile not found: " .. clean
+		return false, "Config not found: " .. clean
 	end
 	local okDel, err = pcall(delfile, path)
 	if not okDel then
@@ -912,7 +986,7 @@ function argon:DeleteConfig(name: string): (boolean, string?)
 			Title = "Executor Function Failure",
 			Feature = "Config Deletion",
 			Functions = { "delfile" },
-			Content = "Failed deleting profile: " .. tostring(err),
+			Content = "Failed deleting config: " .. tostring(err),
 		})
 		return false, tostring(err)
 	end
@@ -930,25 +1004,25 @@ function argon:RenameConfig(oldName: string, newName: string): (boolean, string?
 	end
 	local cleanOld = type(oldName) == "string" and oldName:gsub("[^%w_%-]", "") or ""
 	local cleanNew = type(newName) == "string" and newName:gsub("[^%w_%-]", "") or ""
-	if cleanOld == "" then
-		return false, "Select a saved profile to rename"
+	if cleanOld == "" or cleanOld:lower() == "preferences" then
+		return false, "Select a saved config to rename"
 	end
-	if cleanNew == "" then
-		return false, "Enter a new profile name"
+	if cleanNew == "" or cleanNew:lower() == "preferences" then
+		return false, "Enter a new config name"
 	end
 	if cleanOld == cleanNew then
 		return true, nil
 	end
-	local dir = self.Folder .. "/configs"
+	local dir = self:GetConfigDirectory()
 	local oldPath = dir .. "/" .. cleanOld .. ".json"
 	local newPath = dir .. "/" .. cleanNew .. ".json"
 	local okOld, existsOld = pcall(isfile, oldPath)
 	if not okOld or not existsOld then
-		return false, "Profile not found: " .. cleanOld
+		return false, "Config not found: " .. cleanOld
 	end
 	local okNew, existsNew = pcall(isfile, newPath)
 	if okNew and existsNew and cleanOld:lower() ~= cleanNew:lower() then
-		return false, "Profile '" .. cleanNew .. "' already exists"
+		return false, "Config '" .. cleanNew .. "' already exists"
 	end
 	local okRename, err = pcall(function()
 		local content = readfile(oldPath)
@@ -970,15 +1044,17 @@ function argon:SavePreferences(): boolean
 		return false
 	end
 	local ok = pcall(function()
-		if not isfolder(self.Folder) then
-			makefolder(self.Folder)
+		local prefPath = self:GetPreferencesPath()
+		local dir = prefPath:match("^(.*)[/\\][^/\\]+$")
+		if dir and dir ~= "" then
+			EnsureFolderHierarchy(dir)
 		end
 		local payload = HttpService:JSONEncode({
 			AutoSave = self.AutoSave == true,
 			AutoLoad = self.AutoLoad == true,
 			ActiveConfig = self.ActiveConfig or "default",
 		})
-		writefile(self.Folder .. "/preferences.json", payload)
+		writefile(prefPath, payload)
 	end)
 	return ok
 end
@@ -987,7 +1063,7 @@ function argon:LoadPreferences(): { AutoSave: boolean, AutoLoad: boolean, Active
 	if not HasFileSystem then
 		return nil
 	end
-	local prefPath = self.Folder .. "/preferences.json"
+	local prefPath = self:GetPreferencesPath()
 	local okExists, exists = pcall(isfile, prefPath)
 	if not okExists or not exists then
 		return nil
@@ -1023,17 +1099,18 @@ function argon:ListConfigs(): { string }
 	if not HasFileSystem or type(listfiles) ~= "function" then
 		return { "default" }
 	end
-	local dir = self.Folder .. "/configs"
+	local dir = self:GetConfigDirectory()
 	if not isfolder(dir) then
 		return { "default" }
 	end
 	local out = {}
 	for _, file in ipairs(listfiles(dir)) do
 		local base = file:match("([^/\\]+)%.json$")
-		if base then
+		if base and base:lower() ~= "preferences" then
 			table.insert(out, base)
 		end
 	end
+	table.sort(out)
 	if #out == 0 then
 		table.insert(out, "default")
 	end
@@ -1417,6 +1494,7 @@ export type InfoBarConfig = {
 	Position: UDim2?,
 	Scale: number?,
 	Visible: boolean?,
+	BoldName: boolean?,
 	ShowName: boolean?,
 	ShowSubtext: boolean?,
 	ShowVersion: boolean?,
@@ -1426,6 +1504,10 @@ export type InfoBarConfig = {
 	Order: { string }?,
 	Items: { [string]: any }?,
 }
+
+local function EscapeRichText(s: string): string
+	return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+end
 
 local function ResolveDynamicVersion(customOverride: string?): string
 	local raw: any = customOverride
@@ -1464,6 +1546,8 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 	if self.Items.__argon_info_banner_visible and self.Flags.__argon_info_banner_visible ~= isVisible then
 		self.Items.__argon_info_banner_visible:SetValue(isVisible)
 	end
+	local boldName: boolean = if opts.BoldName ~= nil then (opts.BoldName == true) else (self.InfoBannerBoldName ~= false)
+	self.InfoBannerBoldName = boldName
 	local bannerScaleValue: number = math.clamp(opts.Scale or self.InfoBannerScale or 1, 0.6, 2.0)
 	if opts.Scale then
 		self.InfoBannerScale = bannerScaleValue
@@ -1474,7 +1558,7 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 		subtext = if opts.ShowSubtext ~= nil then opts.ShowSubtext else true,
 		version = opts.ShowVersion == true,
 		fps     = opts.ShowFPS ~= false,
-		ping    = opts.ShowPing == true,
+		ping    = opts.ShowPing ~= false,
 		time    = opts.ShowTime == true,
 	}
 
@@ -1499,14 +1583,20 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 
 	local bannerFrame = Create("Frame", {
 		Name = "argonInfoBanner",
-		BackgroundColor3 = self.Theme.WindowBg,
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
 		Position = opts.Position or UDim2.fromOffset(16, 16),
-		Size = UDim2.fromOffset(210, 26),
+		Size = UDim2.fromOffset(220, 27),
 		Visible = isVisible,
 		ZIndex = 750,
 		Parent = ScreenGui,
 	})
-	ApplyCrispBorder(bannerFrame, "BorderGroup", true)
+	ApplyCrispBorder(bannerFrame, "BorderInner", true)
+
+	local bannerGrad = ApplyVerticalBevel(
+		bannerFrame,
+		self.Theme.ElementBg,
+		self.Theme.WindowBg
+	)
 
 	local bannerScale = Create("UIScale", {
 		Scale = bannerScaleValue,
@@ -1517,6 +1607,18 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 		Name = "AccentLine",
 		BackgroundColor3 = self.Theme.Accent,
 		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 2),
+		ZIndex = 752,
+		Parent = bannerFrame,
+	})
+
+	local bottomBevel = Create("Frame", {
+		Name = "BottomBevel",
+		AnchorPoint = Vector2.new(0, 1),
+		BackgroundColor3 = self.Theme.BorderOuter,
+		BackgroundTransparency = 0.35,
+		BorderSizePixel = 0,
+		Position = UDim2.new(0, 0, 1, 0),
 		Size = UDim2.new(1, 0, 0, 1),
 		ZIndex = 752,
 		Parent = bannerFrame,
@@ -1525,11 +1627,14 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 	local infoText = Create("TextLabel", {
 		Name = "InfoText",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(10, 1),
-		Size = UDim2.new(1, -20, 1, -1),
+		Position = UDim2.fromOffset(10, 2),
+		Size = UDim2.new(1, -20, 1, -3),
 		Font = self.Font,
+		RichText = true,
 		Text = "",
 		TextColor3 = self.Theme.TextPrimary,
+		TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
+		TextStrokeTransparency = 0.3,
 		TextSize = 14,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 753,
@@ -1540,9 +1645,13 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 		if not bannerFrame.Parent then
 			return
 		end
-		bannerFrame.BackgroundColor3 = self.Theme.WindowBg
+		bannerGrad.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, self.Theme.ElementBg),
+			ColorSequenceKeypoint.new(1, self.Theme.WindowBg),
+		})
 		infoText.TextColor3 = self.Theme.TextPrimary
 		topAccent.BackgroundColor3 = self.Theme.Accent
+		bottomBevel.BackgroundColor3 = self.Theme.BorderOuter
 	end)
 
 	local currentFPS = 60
@@ -1607,17 +1716,28 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 		if not bannerFrame.Parent or not isVisible then
 			return
 		end
-		local segments = {}
+		local plainSegments = {}
+		local richSegments = {}
 		for _, token in ipairs(itemOrder) do
 			local seg = ResolveToken(token)
 			if seg and seg ~= "" then
-				table.insert(segments, seg)
+				table.insert(plainSegments, seg)
+				local key = token:lower():gsub("[%s_%-]", "")
+				local isNameToken = (key == "name" or key == "window" or key == "windowname" or key == "primarywindowname" or key == "title")
+				local escaped = EscapeRichText(seg)
+				if isNameToken and boldName then
+					table.insert(richSegments, "<b>" .. escaped .. "</b>")
+				else
+					table.insert(richSegments, escaped)
+				end
 			end
 		end
-		local formatted = table.concat(segments, separator)
-		infoText.Text = formatted
-		local textW = MeasureText(formatted, 14, self.Font).X
-		bannerFrame.Size = UDim2.fromOffset(math.max(68, textW + 22), 26)
+		local plainFormatted = table.concat(plainSegments, separator)
+		local richFormatted = table.concat(richSegments, EscapeRichText(separator))
+		infoText.Text = richFormatted
+		local measuredW = MeasureText(plainFormatted, 14, self.Font).X + (boldName and 4 or 0)
+		local textW = math.max(measuredW, infoText.TextBounds.X)
+		bannerFrame.Size = UDim2.fromOffset(math.max(68, textW + 22), 27)
 	end
 
 	local renderConn: RBXScriptConnection
@@ -1710,6 +1830,16 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 	function InfoBarController:SetName(newName: string?)
 		customName = newName
 		RefreshInfoBar()
+	end
+
+	function InfoBarController:SetBoldName(state: boolean)
+		boldName = state == true
+		argon.InfoBannerBoldName = boldName
+		RefreshInfoBar()
+	end
+
+	function InfoBarController:GetBoldName(): boolean
+		return boldName
 	end
 
 	function InfoBarController:SetSubtext(newSubtext: string?)
@@ -2303,6 +2433,8 @@ export type WindowConfig = {
 	ToggleKey: Enum.KeyCode?,
 	Theme: (string | { [string]: Color3 })?,
 	Folder: string?,
+	ConfigFolder: string?,
+	UniversalConfigs: boolean?,
 	Resizable: boolean?,
 	MobileToggle: boolean?,
 	AutoScale: boolean?,
@@ -2316,8 +2448,13 @@ function argon:CreateWindow(cfg: WindowConfig?)
 	if opts.Theme then
 		self:SetTheme(opts.Theme)
 	end
-	if opts.Folder then
+	if type(opts.Folder) == "string" and opts.Folder ~= "" then
 		self.Folder = opts.Folder
+	elseif type(opts.ConfigFolder) == "string" and opts.ConfigFolder ~= "" then
+		self.Folder = opts.ConfigFolder
+	end
+	if opts.UniversalConfigs ~= nil then
+		self.UniversalConfigs = opts.UniversalConfigs == true
 	end
 	if opts.AutoScale ~= nil then
 		self.AutoScale = opts.AutoScale
@@ -4140,6 +4277,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				Text: string?,
 				Confirm: boolean?,
 				ConfirmText: string?,
+				LayoutOrder: number?,
 				Callback: (() -> ())?,
 			}
 
@@ -4148,7 +4286,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 
 				local holder = Create("Frame", {
 					Name = "Button_" .. labelText,
-					LayoutOrder = NextOrder(),
+					LayoutOrder = bCfg.LayoutOrder or NextOrder(),
 					BackgroundTransparency = 1,
 					Size = UDim2.new(1, 0, 0, 20),
 					ZIndex = 16,
@@ -4424,6 +4562,28 @@ function argon:CreateWindow(cfg: WindowConfig?)
 					end
 				end)
 				return line
+			end
+
+			function SectionObj:AddUnloadButton(uCfg: ButtonConfig?)
+				local opts: ButtonConfig = uCfg or {}
+				if type(opts.Callback) == "function" then
+					argon.UnloadCallback = opts.Callback
+				end
+				return self:AddButton({
+					Name = opts.Text or opts.Name or "Unload",
+					Confirm = opts.Confirm ~= false,
+					ConfirmText = opts.ConfirmText,
+					LayoutOrder = opts.LayoutOrder or 10000,
+					Callback = function()
+						if type(opts.Callback) == "function" then
+							opts.Callback()
+						elseif type(argon.UnloadCallback) == "function" then
+							argon.UnloadCallback()
+						else
+							argon:Unload()
+						end
+					end,
+				})
 			end
 
 			return SectionObj
@@ -4736,6 +4896,12 @@ function argon:CreateWindow(cfg: WindowConfig?)
 					built.ImportExport.Instance.Visible = vis
 					table.insert(self.Sections, built.ImportExport)
 				end
+				if built.UnloadSection and built.UnloadSection ~= built.Interface then
+					built.UnloadSection.Instance.Visible = vis
+					if not table.find(self.Sections, built.UnloadSection) then
+						table.insert(self.Sections, built.UnloadSection)
+					end
+				end
 				return built
 			end
 
@@ -4744,6 +4910,18 @@ function argon:CreateWindow(cfg: WindowConfig?)
 
 		function TabObj:BuildDefaultSettings(sCfg: SettingsSectionConfig?)
 			local cfg: SettingsSectionConfig = sCfg or {}
+			if type(cfg.Folder) == "string" and cfg.Folder ~= "" then
+				argon.Folder = cfg.Folder
+			elseif type(cfg.ConfigFolder) == "string" and cfg.ConfigFolder ~= "" then
+				argon.Folder = cfg.ConfigFolder
+			end
+			if cfg.UniversalConfigs ~= nil then
+				argon.UniversalConfigs = cfg.UniversalConfigs == true
+			end
+			if type(cfg.UnloadCallback) == "function" then
+				argon.UnloadCallback = cfg.UnloadCallback
+			end
+
 			local includeInterface   = cfg.IncludeInterface ~= false
 			local includeConfig      = cfg.IncludeConfig ~= false
 			local showImportExport   = (cfg.ConfigImportExport ~= false) and (cfg.ImportExport ~= false)
@@ -4761,6 +4939,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				Interface = nil :: any,
 				Configuration = nil :: any,
 				ImportExport = nil :: any,
+				UnloadSection = nil :: any,
 				Controls = {} :: { [string]: any },
 			}
 
@@ -4865,18 +5044,27 @@ function argon:CreateWindow(cfg: WindowConfig?)
 						end,
 					})
 				end
+			end
 
-				if showUnload then
-					sections.Controls.UnloadButton = themeGroup:AddButton({
+			if showUnload then
+				local targetUnloadSec: any = nil
+				if type(cfg.UnloadSection) == "table" and type(cfg.UnloadSection.AddButton) == "function" then
+					targetUnloadSec = cfg.UnloadSection
+				elseif type(cfg.UnloadSection) == "string" and cfg.UnloadSection ~= "" then
+					targetUnloadSec = self:AddSection(
+						cfg.UnloadSection,
+						cfg.UnloadSide or cfg.InterfaceSide or "Right"
+					)
+				else
+					targetUnloadSec = sections.Interface
+				end
+				if targetUnloadSec then
+					sections.UnloadSection = targetUnloadSec
+					sections.Controls.UnloadButton = targetUnloadSec:AddUnloadButton({
 						Name = cfg.UnloadText or "Unload",
 						Confirm = cfg.UnloadConfirm ~= false,
-						Callback = function()
-							if type(cfg.UnloadCallback) == "function" then
-								cfg.UnloadCallback()
-							else
-								argon:Unload()
-							end
-						end,
+						ConfirmText = cfg.UnloadConfirmText,
+						Callback = cfg.UnloadCallback,
 					})
 				end
 			end
@@ -4887,60 +5075,62 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				local cfgGroup = self:AddSection(cfg.ConfigTitle or "Configuration", cfgSide)
 				sections.Configuration = cfgGroup
 
-				local profileName = argon.ActiveConfig or "default"
-				local selectedProfile = profileName
-				local profileInput: any
-				local profileDrop: any
+				local configName = argon.ActiveConfig or "default"
+				local selectedConfig = configName
+				local configInput: any
+				local configDrop: any
 
-				local function RefreshProfileList(targetSelection: string?)
+				local function RefreshConfigList(targetSelection: string?)
 					local list = argon:ListConfigs()
-					profileDrop:SetOptions(list)
+					configDrop:SetOptions(list)
 					if targetSelection and table.find(list, targetSelection) then
-						selectedProfile = targetSelection
-						profileDrop:SetValue(targetSelection)
+						selectedConfig = targetSelection
+						configDrop:SetValue(targetSelection)
 					elseif #list > 0 then
-						selectedProfile = list[1]
-						profileDrop:SetValue(selectedProfile)
+						selectedConfig = list[1]
+						configDrop:SetValue(selectedConfig)
 					end
 				end
 
-				profileInput = cfgGroup:AddInput({
-					Name = "Profile name",
-					Flag = "__argon_profile_name",
-					Default = profileName,
+				configInput = cfgGroup:AddInput({
+					Name = "Config name",
+					Flag = "__argon_config_name",
+					Default = configName,
 					Placeholder = "enter config name",
 					Callback = function(txt)
-						profileName = txt
+						configName = txt
 					end,
 				})
-				sections.Controls.ProfileName = profileInput
+				sections.Controls.ConfigName = configInput
+				sections.Controls.ProfileName = configInput
 
-				profileDrop = cfgGroup:AddDropdown({
-					Name = "Saved profiles",
-					Flag = "__argon_saved_profiles",
+				configDrop = cfgGroup:AddDropdown({
+					Name = "Saved configs",
+					Flag = "__argon_saved_configs",
 					Options = argon:ListConfigs(),
-					Default = selectedProfile,
+					Default = selectedConfig,
 					Callback = function(selected)
 						if type(selected) == "string" and selected ~= "" then
-							selectedProfile = selected
-							profileName = selected
-							profileInput:SetValue(selected)
+							selectedConfig = selected
+							configName = selected
+							configInput:SetValue(selected)
 						end
 					end,
 				})
-				sections.Controls.SavedProfiles = profileDrop
+				sections.Controls.SavedConfigs = configDrop
+				sections.Controls.SavedProfiles = configDrop
 
 				sections.Controls.SaveButton = cfgGroup:AddButton({
 					Name = "Save config",
 					Callback = function()
-						local target = (profileName ~= "" and profileName) or selectedProfile or "default"
+						local target = (configName ~= "" and configName) or selectedConfig or "default"
 						local ok, err = argon:SaveConfig(target)
 						if ok then
 							argon.ActiveConfig = target
 							argon._lastAutoSavedJSON = argon:GetConfigJSON()
 							argon:SavePreferences()
-							RefreshProfileList(target)
-							argon:Notify({ Title = "Configuration", Content = "Saved profile '" .. target .. "'." })
+							RefreshConfigList(target)
+							argon:Notify({ Title = "Configuration", Content = "Saved config '" .. target .. "'." })
 						else
 							argon:Notify({ Title = "Config Error", Content = tostring(err), Color = argon.Theme.Danger })
 						end
@@ -4950,12 +5140,12 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				sections.Controls.LoadButton = cfgGroup:AddButton({
 					Name = "Load config",
 					Callback = function()
-						local target = (selectedProfile ~= "" and selectedProfile) or profileName or "default"
+						local target = (selectedConfig ~= "" and selectedConfig) or configName or "default"
 						local ok, err = argon:LoadConfig(target)
 						if ok then
 							argon.ActiveConfig = target
 							argon:SavePreferences()
-							argon:Notify({ Title = "Configuration", Content = "Loaded profile '" .. target .. "'." })
+							argon:Notify({ Title = "Configuration", Content = "Loaded config '" .. target .. "'." })
 						else
 							argon:Notify({ Title = "Config Error", Content = tostring(err), Color = argon.Theme.Danger })
 						end
@@ -4965,12 +5155,12 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				sections.Controls.RenameButton = cfgGroup:AddButton({
 					Name = "Rename selected",
 					Callback = function()
-						local ok, err = argon:RenameConfig(selectedProfile, profileName)
+						local ok, err = argon:RenameConfig(selectedConfig, configName)
 						if ok then
-							RefreshProfileList(profileName)
+							RefreshConfigList(configName)
 							argon:Notify({
 								Title = "Configuration",
-								Content = "Renamed '" .. tostring(selectedProfile) .. "' to '" .. tostring(profileName) .. "'.",
+								Content = "Renamed '" .. tostring(selectedConfig) .. "' to '" .. tostring(configName) .. "'.",
 							})
 						else
 							argon:Notify({ Title = "Config Error", Content = tostring(err), Color = argon.Theme.Danger })
@@ -4982,11 +5172,11 @@ function argon:CreateWindow(cfg: WindowConfig?)
 					Name = "Delete selected",
 					Confirm = true,
 					Callback = function()
-						local target = selectedProfile
+						local target = selectedConfig
 						local ok, err = argon:DeleteConfig(target)
 						if ok then
-							RefreshProfileList(nil)
-							argon:Notify({ Title = "Configuration", Content = "Deleted profile '" .. tostring(target) .. "'." })
+							RefreshConfigList(nil)
+							argon:Notify({ Title = "Configuration", Content = "Deleted config '" .. tostring(target) .. "'." })
 						else
 							argon:Notify({ Title = "Config Error", Content = tostring(err), Color = argon.Theme.Danger })
 						end
@@ -5000,7 +5190,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 					Callback = function(state)
 						argon.AutoSave = state
 						if state then
-							argon.ActiveConfig = (profileName ~= "" and profileName) or selectedProfile or "default"
+							argon.ActiveConfig = (configName ~= "" and configName) or selectedConfig or "default"
 						end
 						argon:SavePreferences()
 					end,
@@ -5013,7 +5203,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 					Callback = function(state)
 						argon.AutoLoad = state
 						if state then
-							argon.ActiveConfig = (selectedProfile ~= "" and selectedProfile) or profileName or "default"
+							argon.ActiveConfig = (selectedConfig ~= "" and selectedConfig) or configName or "default"
 						end
 						argon:SavePreferences()
 					end,
@@ -5031,7 +5221,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 					lastAutoSaveCheck = now
 					local curJSON = argon:GetConfigJSON()
 					if curJSON ~= argon._lastAutoSavedJSON then
-						local target = (argon.ActiveConfig ~= "" and argon.ActiveConfig) or profileName or "default"
+						local target = (argon.ActiveConfig ~= "" and argon.ActiveConfig) or configName or "default"
 						local ok = argon:SaveConfig(target)
 						if ok then
 							argon._lastAutoSavedJSON = curJSON
@@ -5045,8 +5235,8 @@ function argon:CreateWindow(cfg: WindowConfig?)
 						if not argon.Unloaded and HasFileSystem then
 							local ok = argon:LoadConfig(argon.ActiveConfig)
 							if ok then
-								RefreshProfileList(argon.ActiveConfig)
-								profileInput:SetValue(argon.ActiveConfig)
+								RefreshConfigList(argon.ActiveConfig)
+								configInput:SetValue(argon.ActiveConfig)
 							end
 						end
 					end)
@@ -5072,7 +5262,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 					sections.Controls.ConfigJSON = jsonInput
 
 					sections.Controls.ImportJSONButton = ioGroup:AddButton({
-						Name = "Load config JSON",
+						Name = "Import",
 						Callback = function()
 							local payload = (jsonText ~= "" and jsonText) or jsonInput:GetValue()
 							local ok, err = argon:LoadConfigJSON(payload)
@@ -5085,7 +5275,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 					})
 
 					sections.Controls.ExportJSONButton = ioGroup:AddButton({
-						Name = "Export config JSON",
+						Name = "Export to clipboard",
 						Callback = function()
 							local copied, jsonOrErr = argon:ExportConfigToClipboard()
 							if copied then
