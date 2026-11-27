@@ -6,11 +6,13 @@ end
 
 local Players          = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
+local RunService       = game:GetService("RunService")
 local TweenService     = game:GetService("TweenService")
 local HttpService      = game:GetService("HttpService")
 local TextService      = game:GetService("TextService")
 local CoreGui          = game:GetService("CoreGui")
 local Workspace        = game:GetService("Workspace")
+local Stats            = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -23,6 +25,7 @@ local makefolder = (getfenv() :: any).makefolder
 local writefile  = (getfenv() :: any).writefile
 local readfile   = (getfenv() :: any).readfile
 local listfiles  = (getfenv() :: any).listfiles
+local delfile    = (getfenv() :: any).delfile
 
 local LibraryExecutorFunctions = {
 	"gethui",
@@ -33,6 +36,7 @@ local LibraryExecutorFunctions = {
 	"writefile",
 	"readfile",
 	"listfiles",
+	"delfile",
 }
 
 local FileSystemFunctions = {
@@ -42,9 +46,51 @@ local FileSystemFunctions = {
 	"writefile",
 	"readfile",
 	"listfiles",
+	"delfile",
+}
+
+local FunctionalProbes: { [string]: () -> () } = {
+	gethui = function()
+		if type(gethui) ~= "function" then
+			error("missing")
+		end
+		local res = gethui()
+		if not res then
+			error("nil hui")
+		end
+	end,
+	cloneref = function()
+		if type(cloneref) ~= "function" then
+			error("missing")
+		end
+		local res = cloneref( game )
+		if not res then
+			error("nil cloneref")
+		end
+	end,
+	isfolder = function()
+		if type(isfolder) ~= "function" then
+			error("missing")
+		end
+		isfolder("argon_probe_test")
+	end,
+	isfile = function()
+		if type(isfile) ~= "function" then
+			error("missing")
+		end
+		isfile("argon_probe_test.json")
+	end,
 }
 
 local function ResolveExecutorFunction(path: string): boolean
+	local probe = FunctionalProbes[path]
+	if probe then
+		local ok = pcall(probe)
+		if not ok then
+			return false
+		end
+	end
+
 	local roots = {}
 	if type(getgenv) == "function" then
 		local ok, genv = pcall(getgenv)
@@ -243,6 +289,8 @@ end
 
 local argon = {
 	Version              = "1.5.0",
+	PrimaryWindowTitle   = "argon",
+	InfoBars             = {} :: { any },
 	Theme                = CloneTheme(DefaultTheme),
 	Presets              = ThemePresets,
 	Flags                = {} :: { [string]: any },
@@ -258,6 +306,8 @@ local argon = {
 	Scale                = 1,
 	AutoScale            = true,
 	NotificationPosition = "TopRight" :: NotificationAnchor,
+	CheckExecutor        = true,
+	RequiredFunctions    = {} :: { string },
 }
 
 local function TrackConnection(conn: RBXScriptConnection): RBXScriptConnection
@@ -1095,6 +1145,7 @@ export type ExecutorWarningConfig = {
 	Feature: string?,
 	Functions: { string }?,
 	Check: boolean?,
+	Force: boolean?,
 	UnloadOption: boolean?,
 	ContinueText: string?,
 	OnContinue: (() -> ())?,
@@ -1106,8 +1157,9 @@ function argon:ExecutorWarning(cfgOrList: ExecutorWarningConfig | { string }): (
 			and { Functions = cfgOrList :: { string }, Check = false }
 		or (cfgOrList :: ExecutorWarningConfig)
 
-	local rawList = cfg.Functions or {}
-	local targetList = cfg.Check and GetMissingFunctions(rawList) or rawList
+	local rawList = cfg.Functions or LibraryExecutorFunctions
+	local shouldCheck = (cfg.Check == true) and not cfg.Force
+	local targetList = shouldCheck and GetMissingFunctions(rawList) or rawList
 	if #targetList == 0 then
 		return true, {}
 	end
@@ -1159,6 +1211,356 @@ function argon:CheckExecutor(requiredFunctions: { string }?, options: ExecutorWa
 	opts.Check = true
 	return self:ExecutorWarning(opts)
 end
+
+export type InfoBarConfig = {
+	Name: string?,
+	Subtext: string?,
+	Version: string?,
+	Separator: string?,
+	Position: UDim2?,
+	Visible: boolean?,
+	ShowName: boolean?,
+	ShowSubtext: boolean?,
+	ShowVersion: boolean?,
+	ShowFPS: boolean?,
+	ShowPing: boolean?,
+	ShowTime: boolean?,
+	Order: { string }?,
+	Items: { [string]: any }?,
+}
+
+local function ResolveDynamicVersion(customOverride: string?): string
+	local raw: any = customOverride
+	if raw == nil or raw == "" then
+		if type(getgenv) == "function" then
+			local ok, genv = pcall(getgenv)
+			if ok and type(genv) == "table" then
+				raw = genv.Version or genv.ARGON_VERSION
+			end
+		end
+	end
+	if raw == nil or raw == "" then
+		local fenv = getfenv() :: any
+		raw = rawget(fenv, "Version")
+			or rawget(fenv, "ARGON_VERSION")
+			or (_G :: any).Version
+			or (_G :: any).ARGON_VERSION
+			or (shared :: any).Version
+			or argon.Version
+	end
+	local str = tostring(raw or argon.Version)
+	if not str:match("^[vV]%d") then
+		str = "v" .. str
+	end
+	return str
+end
+
+function argon:CreateInfoBar(cfg: InfoBarConfig?)
+	local opts: InfoBarConfig = cfg or {}
+	local customName: string? = opts.Name
+	local subtext: string = opts.Subtext or ""
+	local customVersion: string? = opts.Version
+	local separator: string = opts.Separator or " - "
+	local isVisible: boolean = opts.Visible ~= false
+
+	local enabledMap: { [string]: boolean } = {
+		name    = opts.ShowName ~= false,
+		subtext = if opts.ShowSubtext ~= nil then opts.ShowSubtext else true,
+		version = opts.ShowVersion == true,
+		fps     = opts.ShowFPS ~= false,
+		ping    = opts.ShowPing == true,
+		time    = opts.ShowTime == true,
+	}
+
+	local itemOrder: { string } = opts.Order and table.clone(opts.Order) or {
+		"Name",
+		"Subtext",
+		"Version",
+		"FPS",
+		"Ping",
+		"Time",
+	}
+
+	local customItems: { [string]: any } = {}
+	if type(opts.Items) == "table" then
+		for k, v in pairs(opts.Items) do
+			customItems[k:lower()] = v
+			if enabledMap[k:lower()] == nil then
+				enabledMap[k:lower()] = true
+			end
+		end
+	end
+
+	local outerBezel = Create("Frame", {
+		Name = "argonInfoBar",
+		BackgroundColor3 = Color3.fromRGB(32, 32, 39),
+		Position = opts.Position or UDim2.fromOffset(16, 16),
+		Size = UDim2.fromOffset(200, 26),
+		Visible = isVisible,
+		ZIndex = 750,
+		Parent = ScreenGui,
+	})
+	ApplyCrispBorder(outerBezel, "BorderGroup", true)
+	ApplyVerticalBevel(outerBezel, Color3.fromRGB(48, 48, 58), Color3.fromRGB(22, 22, 27))
+
+	local innerPanel = Create("Frame", {
+		Name = "InnerPanel",
+		BackgroundColor3 = self.Theme.WindowBg,
+		Position = UDim2.fromOffset(3, 3),
+		Size = UDim2.new(1, -6, 1, -6),
+		ZIndex = 751,
+		Parent = outerBezel,
+	})
+	ApplyCrispBorder(innerPanel, "BorderInner", true)
+
+	local topHighlight = Create("Frame", {
+		Name = "TopHighlight",
+		BackgroundColor3 = Color3.fromRGB(115, 115, 130),
+		BackgroundTransparency = 0.35,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 1),
+		ZIndex = 752,
+		Parent = innerPanel,
+	})
+
+	local infoText = Create("TextLabel", {
+		Name = "InfoText",
+		BackgroundTransparency = 1,
+		Position = UDim2.fromOffset(8, 0),
+		Size = UDim2.new(1, -16, 1, 0),
+		Font = self.Font,
+		Text = "",
+		TextColor3 = self.Theme.TextPrimary,
+		TextSize = 12,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 753,
+		Parent = innerPanel,
+	})
+
+	OnThemeChanged(function()
+		if not outerBezel.Parent then
+			return
+		end
+		innerPanel.BackgroundColor3 = self.Theme.WindowBg
+		infoText.TextColor3 = self.Theme.TextPrimary
+		topHighlight.BackgroundColor3 = self.Theme.Accent
+	end)
+
+	local currentFPS = 60
+	local frameCount = 0
+	local lastFPSClock = os.clock()
+
+	local function GetPingString(): string
+		local ok, pingVal = pcall(function()
+			local net = Stats:FindFirstChild("Network")
+			local srv = net and net:FindFirstChild("ServerStatsItem")
+			local dp = srv and srv:FindFirstChild("Data Ping")
+			return dp and dp:GetValue() or 0
+		end)
+		return string.format("%dms", ok and math.round(pingVal or 0) or 0)
+	end
+
+	local function ResolveToken(rawToken: string): string?
+		local key = rawToken:lower():gsub("[%s_%-]", "")
+		if key == "window" or key == "windowname" or key == "primarywindowname" or key == "title" then
+			key = "name"
+		end
+
+		if enabledMap[key] == false then
+			return nil
+		end
+
+		if key == "name" then
+			local resolvedName = (customName ~= nil and customName ~= "") and customName or self.PrimaryWindowTitle
+			return (resolvedName ~= nil and resolvedName ~= "") and resolvedName or nil
+		elseif key == "subtext" then
+			return (subtext ~= nil and subtext ~= "") and subtext or nil
+		elseif key == "version" then
+			if not enabledMap.version then
+				return nil
+			end
+			return ResolveDynamicVersion(customVersion)
+		elseif key == "fps" then
+			if not enabledMap.fps then
+				return nil
+			end
+			return tostring(currentFPS) .. " fps"
+		elseif key == "ping" then
+			if not enabledMap.ping then
+				return nil
+			end
+			return GetPingString()
+		elseif key == "time" then
+			if not enabledMap.time then
+				return nil
+			end
+			return os.date("%H:%M:%S")
+		elseif customItems[key] ~= nil then
+			local entry = customItems[key]
+			local val = type(entry) == "function" and entry() or entry
+			local s = val ~= nil and tostring(val) or ""
+			return s ~= "" and s or nil
+		end
+		return nil
+	end
+
+	local function RefreshInfoBar()
+		if not outerBezel.Parent or not isVisible then
+			return
+		end
+		local segments = {}
+		for _, token in ipairs(itemOrder) do
+			local seg = ResolveToken(token)
+			if seg and seg ~= "" then
+				table.insert(segments, seg)
+			end
+		end
+		local formatted = table.concat(segments, separator)
+		infoText.Text = formatted
+		local textW = MeasureText(formatted, 12, self.Font).X
+		outerBezel.Size = UDim2.fromOffset(math.max(64, textW + 24), 26)
+	end
+
+	local renderConn: RBXScriptConnection
+	renderConn = TrackConnection(RunService.RenderStepped:Connect(function()
+		if not outerBezel.Parent then
+			renderConn:Disconnect()
+			return
+		end
+		frameCount += 1
+		local now = os.clock()
+		if now - lastFPSClock >= 0.4 then
+			currentFPS = math.max(1, math.round(frameCount / (now - lastFPSClock)))
+			frameCount = 0
+			lastFPSClock = now
+			RefreshInfoBar()
+		end
+	end))
+
+	local draggingBar = false
+	local dragStart = Vector2.zero
+	local startPos = Vector2.zero
+
+	TrackConnection(outerBezel.InputBegan:Connect(function(input)
+		if IsPointerDown(input) then
+			draggingBar = true
+			dragStart = Vector2.new(input.Position.X, input.Position.Y)
+			startPos = Vector2.new(outerBezel.Position.X.Offset, outerBezel.Position.Y.Offset)
+		end
+	end))
+
+	TrackConnection(UserInputService.InputChanged:Connect(function(input)
+		if draggingBar and IsPointerMove(input) then
+			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+			local vp = GetRawViewport()
+			local w = outerBezel.Size.X.Offset
+			local h = outerBezel.Size.Y.Offset
+			local nx = math.clamp(startPos.X + delta.X, 4, math.max(4, vp.X - w - 4))
+			local ny = math.clamp(startPos.Y + delta.Y, 4, math.max(4, vp.Y - h - 4))
+			outerBezel.Position = UDim2.fromOffset(nx, ny)
+		end
+	end))
+
+	TrackConnection(UserInputService.InputEnded:Connect(function(input)
+		if IsPointerDown(input) then
+			draggingBar = false
+		end
+	end))
+
+	local InfoBarController = {
+		Instance = outerBezel,
+	}
+
+	function InfoBarController:Refresh()
+		RefreshInfoBar()
+	end
+
+	function InfoBarController:SetVisible(state: boolean)
+		isVisible = state == true
+		outerBezel.Visible = isVisible
+		if isVisible then
+			RefreshInfoBar()
+		end
+	end
+
+	function InfoBarController:Toggle()
+		self:SetVisible(not isVisible)
+	end
+
+	function InfoBarController:SetName(newName: string?)
+		customName = newName
+		RefreshInfoBar()
+	end
+
+	function InfoBarController:SetSubtext(newSubtext: string?)
+		subtext = newSubtext or ""
+		RefreshInfoBar()
+	end
+
+	function InfoBarController:SetVersion(newVersion: string?)
+		customVersion = newVersion
+		RefreshInfoBar()
+	end
+
+	function InfoBarController:SetSeparator(newSep: string)
+		separator = newSep or " - "
+		RefreshInfoBar()
+	end
+
+	function InfoBarController:SetOrder(newOrder: { string })
+		if type(newOrder) == "table" then
+			itemOrder = table.clone(newOrder)
+			RefreshInfoBar()
+		end
+	end
+
+	function InfoBarController:SetEnabled(tokenName: string, state: boolean)
+		local key = tokenName:lower():gsub("[%s_%-]", "")
+		if key == "window" or key == "windowname" or key == "primarywindowname" or key == "title" then
+			key = "name"
+		end
+		enabledMap[key] = state == true
+		RefreshInfoBar()
+	end
+
+	function InfoBarController:SetItem(tokenName: string, valueOrFn: any)
+		local key = tokenName:lower():gsub("[%s_%-]", "")
+		customItems[key] = valueOrFn
+		if enabledMap[key] == nil then
+			enabledMap[key] = true
+		end
+		local existsInOrder = false
+		for _, t in ipairs(itemOrder) do
+			if t:lower():gsub("[%s_%-]", "") == key then
+				existsInOrder = true
+				break
+			end
+		end
+		if not existsInOrder then
+			table.insert(itemOrder, tokenName)
+		end
+		RefreshInfoBar()
+	end
+
+	function InfoBarController:Destroy()
+		if renderConn and renderConn.Connected then
+			renderConn:Disconnect()
+		end
+		if outerBezel and outerBezel.Parent then
+			outerBezel:Destroy()
+		end
+		local idx = table.find(argon.InfoBars, InfoBarController)
+		if idx then
+			table.remove(argon.InfoBars, idx)
+		end
+	end
+
+	table.insert(self.InfoBars, InfoBarController)
+	RefreshInfoBar()
+	return InfoBarController
+end
+
+argon.CreateInfoBanner = argon.CreateInfoBar
 
 local function AttachColorPicker(
 	parentRow: GuiObject,
@@ -1703,27 +2105,42 @@ function argon:CreateWindow(cfg: WindowConfig?)
 	if opts.NotificationPosition then
 		self:SetNotificationPosition(opts.NotificationPosition)
 	end
-	if opts.CheckExecutor ~= false then
+
+	local shouldCheckExec = opts.CheckExecutor
+	if shouldCheckExec == nil then
+		shouldCheckExec = self.CheckExecutor ~= false
+	end
+	if shouldCheckExec then
 		local checkList = table.clone(LibraryExecutorFunctions)
-		if type(opts.RequiredFunctions) == "table" then
-			for _, fnName in ipairs(opts.RequiredFunctions) do
+		for _, fnName in ipairs(self.RequiredFunctions) do
+			if not table.find(checkList, fnName) then
+				table.insert(checkList, fnName)
+			end
+		end
+		local extraFns = opts.RequiredFunctions or opts.ExecutorFunctions or opts.Functions
+		if type(extraFns) == "table" then
+			for _, fnName in ipairs(extraFns) do
 				if not table.find(checkList, fnName) then
 					table.insert(checkList, fnName)
 				end
 			end
 		end
-		task.defer(function()
-			if not self.Unloaded then
-				self:CheckExecutor(checkList, {
-					Title = "Executor Compatibility Warning",
-					Feature = "argon UI & script features",
-				})
-			end
-		end)
+		self:CheckExecutor(checkList, {
+			Title = "Executor Unsupported",
+			Feature = "UI & script features",
+		})
 	end
 
 	local initVp      = GetRawViewport()
 	local brandTitle  = opts.Title or "argon"
+	self.PrimaryWindowTitle = brandTitle
+	for _, bar in ipairs(self.InfoBars) do
+		if bar and bar.Refresh then
+			pcall(function()
+				bar:Refresh()
+			end)
+		end
+	end
 	local subtextStr  = opts.Subtext or opts.SubTitle or "uid: 11706232031  ~  september 2 $"
 	local desiredW    = opts.Size
 			and math.floor(opts.Size.X.Scale * initVp.X + opts.Size.X.Offset)
@@ -2180,6 +2597,14 @@ function argon:CreateWindow(cfg: WindowConfig?)
 
 	function WindowObj:SetTitle(newTitle: string)
 		BrandLabel.Text = newTitle
+		argon.PrimaryWindowTitle = newTitle
+		for _, bar in ipairs(argon.InfoBars) do
+			if bar and bar.Refresh then
+				pcall(function()
+					bar:Refresh()
+				end)
+			end
+		end
 		RecalculateHeaderLayout()
 	end
 
@@ -2191,12 +2616,78 @@ function argon:CreateWindow(cfg: WindowConfig?)
 	function WindowObj:SetMetadata(newTitle: string?, newSubtext: string?)
 		if newTitle then
 			BrandLabel.Text = newTitle
+			argon.PrimaryWindowTitle = newTitle
+			for _, bar in ipairs(argon.InfoBars) do
+				if bar and bar.Refresh then
+					pcall(function()
+						bar:Refresh()
+					end)
+				end
+			end
 		end
 		if newSubtext then
 			SubtextLabel.Text = newSubtext
 		end
 		RecalculateHeaderLayout()
 	end
+
+	function WindowObj:CreateInfoBar(barCfg: InfoBarConfig?)
+		return argon:CreateInfoBar(barCfg)
+	end
+
+	WindowObj.CreateInfoBanner = WindowObj.CreateInfoBar
+
+	function WindowObj:CheckExecutor(requiredFunctions: { string }?, options: ExecutorWarningConfig?): (boolean, { string })
+		return argon:CheckExecutor(requiredFunctions, options)
+	end
+
+	function WindowObj:ExecutorWarning(cfgOrList: ExecutorWarningConfig | { string }): (boolean, { string })
+		return argon:ExecutorWarning(cfgOrList)
+	end
+
+	function WindowObj:DeleteTab(tabOrName: any): boolean
+		local targetIndex: number? = nil
+		local targetTab: any = nil
+		for idx, t in ipairs(self.Tabs) do
+			if t == tabOrName or (type(tabOrName) == "string" and t.Name == tabOrName) then
+				targetIndex = idx
+				targetTab = t
+				break
+			end
+		end
+		if not targetTab or not targetIndex then
+			return false
+		end
+
+		CloseAllPopups()
+		table.remove(self.Tabs, targetIndex)
+
+		for idx, t in ipairs(self.Tabs) do
+			if t.Button and t.Button.Parent then
+				t.Button.LayoutOrder = idx
+			end
+		end
+
+		if targetTab.Button and targetTab.Button.Parent then
+			targetTab.Button:Destroy()
+		end
+		if targetTab.Page and targetTab.Page.Parent then
+			targetTab.Page:Destroy()
+		end
+
+		if self.ActiveTab == targetTab then
+			self.ActiveTab = nil
+			if #self.Tabs > 0 then
+				local nextIdx = math.clamp(targetIndex, 1, #self.Tabs)
+				self.Tabs[nextIdx]:Select()
+			end
+		end
+
+		RecalculateHeaderLayout()
+		return true
+	end
+
+	WindowObj.RemoveTab = WindowObj.DeleteTab
 
 	TrackConnection(UserInputService.InputBegan:Connect(function(input)
 		if
@@ -2334,6 +2825,13 @@ function argon:CreateWindow(cfg: WindowConfig?)
 			self.Button.TextColor3 = argon.Theme.TextPrimary
 			WindowObj.ActiveTab = self
 		end
+
+		function TabObj:Delete(): boolean
+			return WindowObj:DeleteTab(self)
+		end
+
+		TabObj.Remove = TabObj.Delete
+		TabObj.Destroy = TabObj.Delete
 
 		TrackConnection(tabBtn.MouseButton1Click:Connect(function()
 			TabObj:Select()
