@@ -198,6 +198,8 @@ export type SettingsSectionConfig = {
 	AccentColor: boolean?,
 	NotificationPosition: boolean?,
 	UIScale: boolean?,
+	InfoBannerToggle: boolean?,
+	InfoBannerScale: boolean?,
 	MenuKeybind: boolean?,
 	UnloadButton: boolean?,
 }
@@ -304,6 +306,8 @@ local argon = {
 	Folder               = "argon",
 	Font                 = Enum.Font.Code,
 	Scale                = 1,
+	InfoBannerScale      = 1,
+	InfoBannerVisible    = true,
 	AutoScale            = true,
 	NotificationPosition = "TopRight" :: NotificationAnchor,
 	CheckExecutor        = true,
@@ -686,6 +690,34 @@ function argon:SetScale(scale: number, instant: boolean?)
 		pcall(fn, clamped, oldScale, instant)
 	end
 end
+
+function argon:SetInfoBannerScale(scale: number, instant: boolean?)
+	local clamped = math.clamp(scale, 0.6, 2.0)
+	self.InfoBannerScale = clamped
+	for _, bar in ipairs(self.InfoBars) do
+		if bar and bar.SetScale then
+			pcall(function()
+				bar:SetScale(clamped, instant)
+			end)
+		end
+	end
+end
+
+argon.SetInfoBarScale = argon.SetInfoBannerScale
+
+function argon:SetInfoBannerVisible(state: boolean)
+	local vis = state == true
+	self.InfoBannerVisible = vis
+	for _, bar in ipairs(self.InfoBars) do
+		if bar and bar.SetVisible then
+			pcall(function()
+				bar:SetVisible(vis)
+			end)
+		end
+	end
+end
+
+argon.SetInfoBarVisible = argon.SetInfoBannerVisible
 
 function argon:SetTheme(themeOverrides: { [string]: Color3 } | string)
 	local source: any = themeOverrides
@@ -1218,6 +1250,7 @@ export type InfoBarConfig = {
 	Version: string?,
 	Separator: string?,
 	Position: UDim2?,
+	Scale: number?,
 	Visible: boolean?,
 	ShowName: boolean?,
 	ShowSubtext: boolean?,
@@ -1261,7 +1294,15 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 	local subtext: string = opts.Subtext or ""
 	local customVersion: string? = opts.Version
 	local separator: string = opts.Separator or " - "
-	local isVisible: boolean = opts.Visible ~= false
+	local isVisible: boolean = if opts.Visible ~= nil then opts.Visible else (self.InfoBannerVisible ~= false)
+	self.InfoBannerVisible = isVisible
+	if self.Items.__argon_info_banner_visible and self.Flags.__argon_info_banner_visible ~= isVisible then
+		self.Items.__argon_info_banner_visible:SetValue(isVisible)
+	end
+	local bannerScaleValue: number = math.clamp(opts.Scale or self.InfoBannerScale or 1, 0.6, 2.0)
+	if opts.Scale then
+		self.InfoBannerScale = bannerScaleValue
+	end
 
 	local enabledMap: { [string]: boolean } = {
 		name    = opts.ShowName ~= false,
@@ -1291,59 +1332,52 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 		end
 	end
 
-	local outerBezel = Create("Frame", {
-		Name = "argonInfoBar",
-		BackgroundColor3 = Color3.fromRGB(32, 32, 39),
+	local bannerFrame = Create("Frame", {
+		Name = "argonInfoBanner",
+		BackgroundColor3 = self.Theme.WindowBg,
 		Position = opts.Position or UDim2.fromOffset(16, 16),
-		Size = UDim2.fromOffset(200, 26),
+		Size = UDim2.fromOffset(210, 26),
 		Visible = isVisible,
 		ZIndex = 750,
 		Parent = ScreenGui,
 	})
-	ApplyCrispBorder(outerBezel, "BorderGroup", true)
-	ApplyVerticalBevel(outerBezel, Color3.fromRGB(48, 48, 58), Color3.fromRGB(22, 22, 27))
+	ApplyCrispBorder(bannerFrame, "BorderGroup", true)
 
-	local innerPanel = Create("Frame", {
-		Name = "InnerPanel",
-		BackgroundColor3 = self.Theme.WindowBg,
-		Position = UDim2.fromOffset(3, 3),
-		Size = UDim2.new(1, -6, 1, -6),
-		ZIndex = 751,
-		Parent = outerBezel,
+	local bannerScale = Create("UIScale", {
+		Scale = bannerScaleValue,
+		Parent = bannerFrame,
 	})
-	ApplyCrispBorder(innerPanel, "BorderInner", true)
 
-	local topHighlight = Create("Frame", {
-		Name = "TopHighlight",
-		BackgroundColor3 = Color3.fromRGB(115, 115, 130),
-		BackgroundTransparency = 0.35,
+	local topAccent = Create("Frame", {
+		Name = "AccentLine",
+		BackgroundColor3 = self.Theme.Accent,
 		BorderSizePixel = 0,
 		Size = UDim2.new(1, 0, 0, 1),
 		ZIndex = 752,
-		Parent = innerPanel,
+		Parent = bannerFrame,
 	})
 
 	local infoText = Create("TextLabel", {
 		Name = "InfoText",
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(8, 0),
-		Size = UDim2.new(1, -16, 1, 0),
+		Position = UDim2.fromOffset(10, 1),
+		Size = UDim2.new(1, -20, 1, -1),
 		Font = self.Font,
 		Text = "",
 		TextColor3 = self.Theme.TextPrimary,
-		TextSize = 12,
+		TextSize = 14,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 753,
-		Parent = innerPanel,
+		Parent = bannerFrame,
 	})
 
 	OnThemeChanged(function()
-		if not outerBezel.Parent then
+		if not bannerFrame.Parent then
 			return
 		end
-		innerPanel.BackgroundColor3 = self.Theme.WindowBg
+		bannerFrame.BackgroundColor3 = self.Theme.WindowBg
 		infoText.TextColor3 = self.Theme.TextPrimary
-		topHighlight.BackgroundColor3 = self.Theme.Accent
+		topAccent.BackgroundColor3 = self.Theme.Accent
 	end)
 
 	local currentFPS = 60
@@ -1405,7 +1439,7 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 	end
 
 	local function RefreshInfoBar()
-		if not outerBezel.Parent or not isVisible then
+		if not bannerFrame.Parent or not isVisible then
 			return
 		end
 		local segments = {}
@@ -1417,13 +1451,13 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 		end
 		local formatted = table.concat(segments, separator)
 		infoText.Text = formatted
-		local textW = MeasureText(formatted, 12, self.Font).X
-		outerBezel.Size = UDim2.fromOffset(math.max(64, textW + 24), 26)
+		local textW = MeasureText(formatted, 14, self.Font).X
+		bannerFrame.Size = UDim2.fromOffset(math.max(68, textW + 22), 26)
 	end
 
 	local renderConn: RBXScriptConnection
 	renderConn = TrackConnection(RunService.RenderStepped:Connect(function()
-		if not outerBezel.Parent then
+		if not bannerFrame.Parent then
 			renderConn:Disconnect()
 			return
 		end
@@ -1441,11 +1475,11 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 	local dragStart = Vector2.zero
 	local startPos = Vector2.zero
 
-	TrackConnection(outerBezel.InputBegan:Connect(function(input)
+	TrackConnection(bannerFrame.InputBegan:Connect(function(input)
 		if IsPointerDown(input) then
 			draggingBar = true
 			dragStart = Vector2.new(input.Position.X, input.Position.Y)
-			startPos = Vector2.new(outerBezel.Position.X.Offset, outerBezel.Position.Y.Offset)
+			startPos = Vector2.new(bannerFrame.Position.X.Offset, bannerFrame.Position.Y.Offset)
 		end
 	end))
 
@@ -1453,11 +1487,12 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 		if draggingBar and IsPointerMove(input) then
 			local delta = Vector2.new(input.Position.X, input.Position.Y) - dragStart
 			local vp = GetRawViewport()
-			local w = outerBezel.Size.X.Offset
-			local h = outerBezel.Size.Y.Offset
+			local sFactor = math.max(0.4, bannerScale.Scale)
+			local w = bannerFrame.Size.X.Offset * sFactor
+			local h = bannerFrame.Size.Y.Offset * sFactor
 			local nx = math.clamp(startPos.X + delta.X, 4, math.max(4, vp.X - w - 4))
 			local ny = math.clamp(startPos.Y + delta.Y, 4, math.max(4, vp.Y - h - 4))
-			outerBezel.Position = UDim2.fromOffset(nx, ny)
+			bannerFrame.Position = UDim2.fromOffset(nx, ny)
 		end
 	end))
 
@@ -1468,16 +1503,36 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 	end))
 
 	local InfoBarController = {
-		Instance = outerBezel,
+		Instance = bannerFrame,
 	}
 
 	function InfoBarController:Refresh()
 		RefreshInfoBar()
 	end
 
+	function InfoBarController:SetScale(newScale: number, instant: boolean?)
+		bannerScaleValue = math.clamp(newScale, 0.6, 2.0)
+		argon.InfoBannerScale = bannerScaleValue
+		if not bannerScale.Parent then
+			return
+		end
+		if instant then
+			bannerScale.Scale = bannerScaleValue
+		else
+			Tween(bannerScale, 0.14, { Scale = bannerScaleValue }, Enum.EasingStyle.Sine)
+		end
+	end
+
+	InfoBarController.SetSize = InfoBarController.SetScale
+
+	function InfoBarController:GetScale(): number
+		return bannerScaleValue
+	end
+
 	function InfoBarController:SetVisible(state: boolean)
 		isVisible = state == true
-		outerBezel.Visible = isVisible
+		argon.InfoBannerVisible = isVisible
+		bannerFrame.Visible = isVisible
 		if isVisible then
 			RefreshInfoBar()
 		end
@@ -1546,8 +1601,8 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 		if renderConn and renderConn.Connected then
 			renderConn:Disconnect()
 		end
-		if outerBezel and outerBezel.Parent then
-			outerBezel:Destroy()
+		if bannerFrame and bannerFrame.Parent then
+			bannerFrame:Destroy()
 		end
 		local idx = table.find(argon.InfoBars, InfoBarController)
 		if idx then
@@ -4205,6 +4260,8 @@ function argon:CreateWindow(cfg: WindowConfig?)
 			local showAccentColor  = cfg.AccentColor ~= false
 			local showNotifyPos    = cfg.NotificationPosition ~= false
 			local showUIScale      = cfg.UIScale ~= false
+			local showBannerToggle = cfg.InfoBannerToggle ~= false
+			local showBannerScale  = cfg.InfoBannerScale ~= false
 			local showMenuKey      = cfg.MenuKeybind ~= false
 			local showUnload       = cfg.UnloadButton ~= false
 
@@ -4274,6 +4331,31 @@ function argon:CreateWindow(cfg: WindowConfig?)
 						Callback = function(s)
 							argon.AutoScale = false
 							argon:SetScale(s, false)
+						end,
+					})
+				end
+
+				if showBannerToggle then
+					sections.Controls.InfoBannerToggle = themeGroup:AddToggle({
+						Name = "Info Banner",
+						Flag = "__argon_info_banner_visible",
+						Default = argon.InfoBannerVisible,
+						Callback = function(state)
+							argon:SetInfoBannerVisible(state)
+						end,
+					})
+				end
+
+				if showBannerScale then
+					sections.Controls.InfoBannerScale = themeGroup:AddSlider({
+						Name = "Info Banner Scale",
+						Flag = "__argon_info_banner_scale",
+						Min = 0.6,
+						Max = 2.0,
+						Decimals = 2,
+						Default = argon.InfoBannerScale,
+						Callback = function(s)
+							argon:SetInfoBannerScale(s, false)
 						end,
 					})
 				end
