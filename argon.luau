@@ -324,6 +324,8 @@ local argon = {
 	InfoBannerScale      = 1,
 	InfoBannerVisible    = true,
 	InfoBannerBoldName   = true,
+	InfoBannerColorPing  = true,
+	InfoBannerColorFPS   = false,
 	AutoScale            = true,
 	NotificationPosition = "TopRight" :: NotificationAnchor,
 	CheckExecutor        = true,
@@ -753,6 +755,34 @@ function argon:SetInfoBannerBoldName(state: boolean)
 end
 
 argon.SetInfoBarBoldName = argon.SetInfoBannerBoldName
+
+function argon:SetInfoBannerColorPing(state: boolean)
+	local enabled = state == true
+	self.InfoBannerColorPing = enabled
+	for _, bar in ipairs(self.InfoBars) do
+		if bar and bar.SetColorPing then
+			pcall(function()
+				bar:SetColorPing(enabled)
+			end)
+		end
+	end
+end
+
+argon.SetInfoBarColorPing = argon.SetInfoBannerColorPing
+
+function argon:SetInfoBannerColorFPS(state: boolean)
+	local enabled = state == true
+	self.InfoBannerColorFPS = enabled
+	for _, bar in ipairs(self.InfoBars) do
+		if bar and bar.SetColorFPS then
+			pcall(function()
+				bar:SetColorFPS(enabled)
+			end)
+		end
+	end
+end
+
+argon.SetInfoBarColorFPS = argon.SetInfoBannerColorFPS
 
 function argon:SetFolder(folderName: string)
 	if type(folderName) == "string" and folderName ~= "" then
@@ -1495,6 +1525,8 @@ export type InfoBarConfig = {
 	Scale: number?,
 	Visible: boolean?,
 	BoldName: boolean?,
+	ColorPing: boolean?,
+	ColorFPS: boolean?,
 	ShowName: boolean?,
 	ShowSubtext: boolean?,
 	ShowVersion: boolean?,
@@ -1548,6 +1580,10 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 	end
 	local boldName: boolean = if opts.BoldName ~= nil then (opts.BoldName == true) else (self.InfoBannerBoldName ~= false)
 	self.InfoBannerBoldName = boldName
+	local colorPing: boolean = if opts.ColorPing ~= nil then (opts.ColorPing == true) else (self.InfoBannerColorPing ~= false)
+	self.InfoBannerColorPing = colorPing
+	local colorFPS: boolean = if opts.ColorFPS ~= nil then (opts.ColorFPS == true) else (self.InfoBannerColorFPS == true)
+	self.InfoBannerColorFPS = colorFPS
 	local bannerScaleValue: number = math.clamp(opts.Scale or self.InfoBannerScale or 1, 0.6, 2.0)
 	if opts.Scale then
 		self.InfoBannerScale = bannerScaleValue
@@ -1655,17 +1691,55 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 	end)
 
 	local currentFPS = 60
+	local currentPing = 0
 	local frameCount = 0
 	local lastFPSClock = os.clock()
 
-	local function GetPingString(): string
+	local function GetPingValue(): number
 		local ok, pingVal = pcall(function()
 			local net = Stats:FindFirstChild("Network")
 			local srv = net and net:FindFirstChild("ServerStatsItem")
 			local dp = srv and srv:FindFirstChild("Data Ping")
 			return dp and dp:GetValue() or 0
 		end)
-		return string.format("%dms", ok and math.round(pingVal or 0) or 0)
+		return ok and math.max(0, math.round(pingVal or 0)) or 0
+	end
+
+	local function GetPingString(): string
+		currentPing = GetPingValue()
+		return string.format("%dms", currentPing)
+	end
+
+	local function EvaluatePingColor(ms: number): Color3
+		local good = self.Theme.Success
+		local warn = self.Theme.Warning
+		local bad = self.Theme.Danger
+		if ms <= 55 then
+			return good
+		elseif ms <= 120 then
+			local t = (ms - 55) / 65
+			return good:Lerp(warn, t)
+		elseif ms <= 200 then
+			local t = (ms - 120) / 80
+			return warn:Lerp(bad, t)
+		end
+		return bad
+	end
+
+	local function EvaluateFPSColor(fps: number): Color3
+		local good = self.Theme.Success
+		local warn = self.Theme.Warning
+		local bad = self.Theme.Danger
+		if fps >= 60 then
+			return good
+		elseif fps >= 35 then
+			local t = (60 - fps) / 25
+			return good:Lerp(warn, t)
+		elseif fps > 18 then
+			local t = (35 - fps) / 17
+			return warn:Lerp(bad, t)
+		end
+		return bad
 	end
 
 	local function ResolveToken(rawToken: string): string?
@@ -1727,6 +1801,12 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 				local escaped = EscapeRichText(seg)
 				if isNameToken and boldName then
 					table.insert(richSegments, "<b>" .. escaped .. "</b>")
+				elseif key == "ping" and colorPing then
+					local hex = ColorToHex(EvaluatePingColor(currentPing))
+					table.insert(richSegments, '<font color="' .. hex .. '">' .. escaped .. "</font>")
+				elseif key == "fps" and colorFPS then
+					local hex = ColorToHex(EvaluateFPSColor(currentFPS))
+					table.insert(richSegments, '<font color="' .. hex .. '">' .. escaped .. "</font>")
 				else
 					table.insert(richSegments, escaped)
 				end
@@ -1840,6 +1920,30 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 
 	function InfoBarController:GetBoldName(): boolean
 		return boldName
+	end
+
+	function InfoBarController:SetColorPing(state: boolean)
+		colorPing = state == true
+		argon.InfoBannerColorPing = colorPing
+		RefreshInfoBar()
+	end
+
+	InfoBarController.SetPingColor = InfoBarController.SetColorPing
+
+	function InfoBarController:GetColorPing(): boolean
+		return colorPing
+	end
+
+	function InfoBarController:SetColorFPS(state: boolean)
+		colorFPS = state == true
+		argon.InfoBannerColorFPS = colorFPS
+		RefreshInfoBar()
+	end
+
+	InfoBarController.SetFPSColor = InfoBarController.SetColorFPS
+
+	function InfoBarController:GetColorFPS(): boolean
+		return colorFPS
 	end
 
 	function InfoBarController:SetSubtext(newSubtext: string?)
@@ -5153,7 +5257,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				})
 
 				sections.Controls.RenameButton = cfgGroup:AddButton({
-					Name = "Rename selected",
+					Name = "Rename config",
 					Callback = function()
 						local ok, err = argon:RenameConfig(selectedConfig, configName)
 						if ok then
@@ -5169,7 +5273,7 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				})
 
 				sections.Controls.DeleteButton = cfgGroup:AddButton({
-					Name = "Delete selected",
+					Name = "Delete config",
 					Confirm = true,
 					Callback = function()
 						local target = selectedConfig
