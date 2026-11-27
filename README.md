@@ -262,7 +262,9 @@ argon:Notify({
 
 ### 8. Modal Message Boxes & Executor Compatibility Warnings
 
-`argon:CreateWindow(...)` automatically checks its required executor functions (`gethui`, `cloneref`, `isfile`, `isfolder`, `makefolder`, `writefile`, `readfile`, `listfiles`, `delfile` — including live functional probes for `gethui`, `cloneref`, `isfile`, and `isfolder`) plus any extra functions in `argon.RequiredFunctions` or `RequiredFunctions = { ... }` by default (`CheckExecutor` defaults to `true`). It also automatically warns whenever filesystem config operations (`SaveConfig` / `LoadConfig`) are invoked or fail at runtime.
+`argon:CreateWindow(...)` automatically checks its required executor functions (`gethui`, `cloneref`, `isfile`, `isfolder`, `makefolder`, `writefile`, `readfile`, `listfiles`, `delfile`) plus any extra functions in `argon.RequiredFunctions` or `RequiredFunctions = { ... }` by default (`CheckExecutor` defaults to `true`).
+
+Instead of merely checking whether a global exists, `argon` runs **live functional probes** to verify that each function actually works at runtime (for example: round-trip directory and file creation/reading/listing/deletion for filesystem functions, instance creation & removal for `Drawing.new` / `isrenderobj` / `getrenderproperty` / `setrenderproperty`, real signal firing for `getconnections` / `firesignal`, real closure hooking for `hookfunction` / `newcclosure`, real upvalue & constant inspection for `debug.*`, real metatable reading/writing for `getrawmetatable` / `setrawmetatable` / `setreadonly`, and live table scanning for `getgc` / `filtergc`). You can also register custom functional probes via `argon:RegisterFunctionProbe(name, probeFn)`.
 
 You can also trigger the executor warning dialog manually with `argon:ExecutorWarning(...)` (or `Window:ExecutorWarning(...)`) or test a list of functions dynamically with `argon:CheckExecutor(...)` (or `Window:CheckExecutor(...)`):
 
@@ -429,6 +431,9 @@ local InfoBanner = argon:CreateInfoBanner({
 	Scale     = 1.0,  -- optional initial scale (0.6 to 2.0)
 })
 
+-- Grab the active Info Banner object from anywhere in your script:
+local activeBanner = argon:GetInfoBanner()   -- or Window:GetInfoBanner() / argon.InfoBanner
+
 -- Toggle dynamic Ping / FPS coloring or bold primary name at runtime:
 InfoBanner:SetColorPing(true)       -- or argon:SetInfoBannerColorPing(true)
 InfoBanner:SetColorFPS(true)        -- or argon:SetInfoBannerColorFPS(true)
@@ -485,6 +490,8 @@ InfoBanner:Destroy()
 | `Window:AddTab(name)` | Creates and returns a new `Tab` object. |
 | `Window:SelectTab(tabOrName)` | Switches to the specified tab by reference or name. |
 | `Window:DeleteTab(tabOrName)` | Removes the tab and its page (aliases: `Window:RemoveTab()`, `Tab:Delete()`, `Tab:Remove()`, `Tab:Destroy()`). |
+| `argon:GetInfoBanner(index?)` | Returns the active `InfoBanner` controller (or the banner at `index`; aliases: `Window:GetInfoBanner()`, `argon:GetInfoBar()`, `argon.InfoBanner`). |
+| `argon:RegisterFunctionProbe(name, fn)` | Registers a custom runtime verification probe for `argon:CheckExecutor()`. |
 | `argon:SetTheme(presetOrTable)` | Applies a built-in theme preset (`"Argon"`, `"Crimson"`, `"Emerald"`, `"Ice"`) or a partial `Color3` override table. |
 | `argon:SetScale(scale, instant?)` | Smoothly scales the window and popups around the window center (`0.55` to `1.5`). |
 | `argon:SetInfoBannerScale(scale, instant?)` | Smoothly scales all active Info Banners (`0.6` to `2.0`). |
