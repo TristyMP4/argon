@@ -39,7 +39,7 @@ local Window = argon:CreateWindow({
 Window:SetTitle("argon")
 Window:SetSubtext("PlaceId: " .. tostring(game.PlaceId))
 -- Or update both at once:
-Window:SetMetadata("argon", "uid: 11706232031  ~  september 2 $")
+Window:SetMetadata("argon", "operation one - v1.34395")
 
 local CombatTab   = Window:AddTab("Combat")
 local VisualsTab  = Window:AddTab("Visuals")
