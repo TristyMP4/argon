@@ -26,6 +26,7 @@ local writefile  = (getfenv() :: any).writefile
 local readfile   = (getfenv() :: any).readfile
 local listfiles  = (getfenv() :: any).listfiles
 local delfile    = (getfenv() :: any).delfile
+local setclipboard = (getfenv() :: any).setclipboard
 
 local LibraryExecutorFunctions = {
 	"gethui",
@@ -190,10 +191,14 @@ export type NotificationAnchor =
 export type SettingsSectionConfig = {
 	IncludeInterface: boolean?,
 	IncludeConfig: boolean?,
+	ConfigImportExport: boolean?,
+	ImportExport: boolean?,
 	InterfaceTitle: string?,
 	InterfaceSide: string?,
 	ConfigTitle: string?,
 	ConfigSide: string?,
+	ImportExportTitle: string?,
+	ImportExportSide: string?,
 	ThemePreset: boolean?,
 	AccentColor: boolean?,
 	NotificationPosition: boolean?,
@@ -202,6 +207,9 @@ export type SettingsSectionConfig = {
 	InfoBannerScale: boolean?,
 	MenuKeybind: boolean?,
 	UnloadButton: boolean?,
+	UnloadText: string?,
+	UnloadConfirm: boolean?,
+	UnloadCallback: (() -> ())?,
 }
 
 local DefaultTheme: ThemeTable = {
@@ -312,6 +320,10 @@ local argon = {
 	NotificationPosition = "TopRight" :: NotificationAnchor,
 	CheckExecutor        = true,
 	RequiredFunctions    = {} :: { string },
+	AutoSave             = false,
+	AutoLoad             = false,
+	ActiveConfig         = "default",
+	_lastAutoSavedJSON   = "",
 }
 
 local function TrackConnection(conn: RBXScriptConnection): RBXScriptConnection
@@ -736,16 +748,26 @@ function argon:SetTheme(themeOverrides: { [string]: Color3 } | string)
 	end
 end
 
+local ExcludedConfigFlags: { [string]: boolean } = {
+	__argon_profile_name = true,
+	__argon_saved_profiles = true,
+	__argon_config_autosave = true,
+	__argon_config_autoload = true,
+	__argon_import_json = true,
+}
+
 function argon:GetConfigJSON(): string
 	local payload = {}
 	for flag, item in pairs(self.Items) do
-		local val = item:GetValue()
-		if typeof(val) == "Color3" then
-			payload[flag] = { __type = "Color3", hex = ColorToHex(val), alpha = item.Alpha or 0 }
-		elseif typeof(val) == "EnumItem" then
-			payload[flag] = { __type = "EnumItem", enumType = tostring(val.EnumType), name = val.Name }
-		else
-			payload[flag] = val
+		if not ExcludedConfigFlags[flag] then
+			local val = item:GetValue()
+			if typeof(val) == "Color3" then
+				payload[flag] = { __type = "Color3", hex = ColorToHex(val), alpha = item.Alpha or 0 }
+			elseif typeof(val) == "EnumItem" then
+				payload[flag] = { __type = "EnumItem", enumType = tostring(val.EnumType), name = val.Name }
+			else
+				payload[flag] = val
+			end
 		end
 	end
 	return HttpService:JSONEncode(payload)
@@ -767,6 +789,13 @@ function argon:LoadConfigJSON(jsonStr: string): (boolean, string?)
 				if c then
 					item:SetValue(c, raw.alpha or 0)
 				end
+			elseif
+				type(raw) == "table"
+				and type(raw[1]) == "number"
+				and type(raw[2]) == "number"
+				and type(raw[3]) == "number"
+			then
+				item:SetValue(Color3.new(raw[1], raw[2], raw[3]), 0)
 			elseif type(raw) == "table" and raw.__type == "EnumItem" then
 				local enumCategory = (Enum :: any)[raw.enumType:gsub("^Enum%.", "")]
 				if enumCategory and enumCategory[raw.name] then
@@ -851,7 +880,143 @@ function argon:LoadConfig(name: string): (boolean, string?)
 		})
 		return false, tostring(raw)
 	end
-	return self:LoadConfigJSON(raw)
+	local loadedOk, loadErr = self:LoadConfigJSON(raw)
+	if loadedOk then
+		self.ActiveConfig = clean
+		self._lastAutoSavedJSON = self:GetConfigJSON()
+	end
+	return loadedOk, loadErr
+end
+
+function argon:DeleteConfig(name: string): (boolean, string?)
+	if not HasFileSystem or type(delfile) ~= "function" then
+		self:ExecutorWarning({
+			Title = "Unsupported Executor",
+			Feature = "Config Deletion",
+			Functions = { "isfile", "delfile" },
+		})
+		return false, "Executor file deletion unavailable"
+	end
+	local clean = type(name) == "string" and name:gsub("[^%w_%-]", "") or ""
+	if clean == "" then
+		return false, "Select a valid profile to delete"
+	end
+	local path = self.Folder .. "/configs/" .. clean .. ".json"
+	local okCheck, exists = pcall(isfile, path)
+	if not okCheck or not exists then
+		return false, "Profile not found: " .. clean
+	end
+	local okDel, err = pcall(delfile, path)
+	if not okDel then
+		self:ExecutorWarning({
+			Title = "Executor Function Failure",
+			Feature = "Config Deletion",
+			Functions = { "delfile" },
+			Content = "Failed deleting profile: " .. tostring(err),
+		})
+		return false, tostring(err)
+	end
+	return true, nil
+end
+
+function argon:RenameConfig(oldName: string, newName: string): (boolean, string?)
+	if not HasFileSystem or type(delfile) ~= "function" then
+		self:ExecutorWarning({
+			Title = "Unsupported Executor",
+			Feature = "Config Renaming",
+			Functions = { "isfile", "readfile", "writefile", "delfile" },
+		})
+		return false, "Executor filesystem unavailable"
+	end
+	local cleanOld = type(oldName) == "string" and oldName:gsub("[^%w_%-]", "") or ""
+	local cleanNew = type(newName) == "string" and newName:gsub("[^%w_%-]", "") or ""
+	if cleanOld == "" then
+		return false, "Select a saved profile to rename"
+	end
+	if cleanNew == "" then
+		return false, "Enter a new profile name"
+	end
+	if cleanOld == cleanNew then
+		return true, nil
+	end
+	local dir = self.Folder .. "/configs"
+	local oldPath = dir .. "/" .. cleanOld .. ".json"
+	local newPath = dir .. "/" .. cleanNew .. ".json"
+	local okOld, existsOld = pcall(isfile, oldPath)
+	if not okOld or not existsOld then
+		return false, "Profile not found: " .. cleanOld
+	end
+	local okNew, existsNew = pcall(isfile, newPath)
+	if okNew and existsNew and cleanOld:lower() ~= cleanNew:lower() then
+		return false, "Profile '" .. cleanNew .. "' already exists"
+	end
+	local okRename, err = pcall(function()
+		local content = readfile(oldPath)
+		writefile(newPath, content)
+		delfile(oldPath)
+	end)
+	if not okRename then
+		return false, tostring(err)
+	end
+	if self.ActiveConfig == cleanOld then
+		self.ActiveConfig = cleanNew
+		self:SavePreferences()
+	end
+	return true, nil
+end
+
+function argon:SavePreferences(): boolean
+	if not HasFileSystem then
+		return false
+	end
+	local ok = pcall(function()
+		if not isfolder(self.Folder) then
+			makefolder(self.Folder)
+		end
+		local payload = HttpService:JSONEncode({
+			AutoSave = self.AutoSave == true,
+			AutoLoad = self.AutoLoad == true,
+			ActiveConfig = self.ActiveConfig or "default",
+		})
+		writefile(self.Folder .. "/preferences.json", payload)
+	end)
+	return ok
+end
+
+function argon:LoadPreferences(): { AutoSave: boolean, AutoLoad: boolean, ActiveConfig: string }?
+	if not HasFileSystem then
+		return nil
+	end
+	local prefPath = self.Folder .. "/preferences.json"
+	local okExists, exists = pcall(isfile, prefPath)
+	if not okExists or not exists then
+		return nil
+	end
+	local okRead, decoded = pcall(function()
+		return HttpService:JSONDecode(readfile(prefPath))
+	end)
+	if not okRead or type(decoded) ~= "table" then
+		return nil
+	end
+	self.AutoSave = decoded.AutoSave == true
+	self.AutoLoad = decoded.AutoLoad == true
+	if type(decoded.ActiveConfig) == "string" and decoded.ActiveConfig ~= "" then
+		self.ActiveConfig = decoded.ActiveConfig
+	end
+	return decoded
+end
+
+function argon:ExportConfigToClipboard(): (boolean, string)
+	local json = self:GetConfigJSON()
+	if type(setclipboard) == "function" then
+		local ok, err = pcall(setclipboard, json)
+		if ok then
+			return true, json
+		else
+			return false, tostring(err)
+		end
+	end
+	return false, json
 end
 
 function argon:ListConfigs(): { string }
@@ -2843,10 +3008,25 @@ function argon:CreateWindow(cfg: WindowConfig?)
 			LeftColumn = leftColumn,
 			RightColumn = rightColumn,
 			SectionCount = 0,
+			Categories = {} :: { [string]: any },
+			CategoryOrder = {} :: { string },
+			ActiveCategory = nil :: string?,
+			CategoryBar = nil :: Frame?,
+			CategorySelector = nil :: any,
+			AlwaysShowCategory = false,
+			_singleColumn = false,
 		}
 
 		function TabObj:UpdateColumnLayout(singleColumn: boolean)
-			if singleColumn then
+			self._singleColumn = singleColumn == true
+			local hasCatBar = self.CategoryBar ~= nil
+				and (#self.CategoryOrder > 1 or (self.AlwaysShowCategory and #self.CategoryOrder >= 1))
+			if self.CategoryBar then
+				self.CategoryBar.Visible = hasCatBar
+			end
+			local topOffset = hasCatBar and 44 or 0
+
+			if self._singleColumn then
 				if not singleColLayout then
 					singleColLayout = Create("UIListLayout", {
 						Padding = UDim.new(0, 6),
@@ -2863,9 +3043,9 @@ function argon:CreateWindow(cfg: WindowConfig?)
 					singleColLayout:Destroy()
 					singleColLayout = nil
 				end
-				leftColumn.Position = UDim2.fromOffset(0, 0)
+				leftColumn.Position = UDim2.fromOffset(0, topOffset)
 				leftColumn.Size = UDim2.new(0.5, -6, 0, 0)
-				rightColumn.Position = UDim2.new(0.5, 6, 0, 0)
+				rightColumn.Position = UDim2.new(0.5, 6, 0, topOffset)
 				rightColumn.Size = UDim2.new(0.5, -6, 0, 0)
 			end
 		end
@@ -4251,23 +4431,336 @@ function argon:CreateWindow(cfg: WindowConfig?)
 
 		TabObj.AddGroupbox = TabObj.AddSection
 
+		local function EnsureCategoryBar()
+			if TabObj.CategoryBar then
+				return
+			end
+
+			local barHolder = Create("Frame", {
+				Name = "CategoryBar",
+				LayoutOrder = 0,
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(0, 0),
+				Size = UDim2.new(1, 0, 0, 36),
+				Visible = false,
+				ZIndex = 15,
+				Parent = pageScroll,
+			})
+			TabObj.CategoryBar = barHolder
+
+			local titleLbl = Create("TextLabel", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(2, 0),
+				Size = UDim2.new(1, -4, 0, 13),
+				Font = argon.Font,
+				Text = "Category",
+				TextColor3 = argon.Theme.TextSecondary,
+				TextSize = 12,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				ZIndex = 16,
+				Parent = barHolder,
+			})
+
+			local boxBtn = Create("TextButton", {
+				Name = "CategoryDropdownBox",
+				AutoButtonColor = false,
+				BackgroundColor3 = argon.Theme.ElementBg,
+				Position = UDim2.fromOffset(1, 16),
+				Size = UDim2.new(1, -2, 0, 18),
+				Text = "",
+				ZIndex = 16,
+				Parent = barHolder,
+			})
+			ApplyCrispBorder(boxBtn, "BorderInner", true)
+			ApplyVerticalBevel(boxBtn, Color3.fromRGB(255, 255, 255), Color3.fromRGB(200, 200, 210))
+
+			local displayLbl = Create("TextLabel", {
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset(6, 0),
+				Size = UDim2.new(1, -22, 1, 0),
+				Font = argon.Font,
+				Text = "",
+				TextColor3 = argon.Theme.TextPrimary,
+				TextSize = 12,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				ZIndex = 17,
+				Parent = boxBtn,
+			})
+
+			local arrowLbl = Create("TextLabel", {
+				AnchorPoint = Vector2.new(1, 0),
+				BackgroundTransparency = 1,
+				Position = UDim2.new(1, -5, 0, 0),
+				Size = UDim2.new(0, 12, 1, 0),
+				Font = argon.Font,
+				Text = "v",
+				TextColor3 = argon.Theme.TextMuted,
+				TextSize = 10,
+				ZIndex = 17,
+				Parent = boxBtn,
+			})
+
+			OnThemeChanged(function()
+				if not barHolder.Parent then
+					return
+				end
+				titleLbl.TextColor3 = argon.Theme.TextSecondary
+				boxBtn.BackgroundColor3 = argon.Theme.ElementBg
+				displayLbl.TextColor3 = argon.Theme.TextPrimary
+				arrowLbl.TextColor3 = argon.Theme.TextMuted
+			end)
+
+			local catPopup: Frame? = nil
+			local function CloseCatList()
+				if catPopup and catPopup.Parent then
+					catPopup:Destroy()
+				end
+				catPopup = nil
+				if arrowLbl.Parent then
+					arrowLbl.Text = "v"
+					arrowLbl.TextColor3 = argon.Theme.TextMuted
+				end
+			end
+
+			local function OpenCatList()
+				if catPopup and catPopup.Parent then
+					CloseAllPopups()
+					return
+				end
+				CloseAllPopups(CloseCatList)
+				arrowLbl.Text = "^"
+				arrowLbl.TextColor3 = argon.Theme.Accent
+
+				local options = TabObj.CategoryOrder
+				local sFactor = math.max(0.4, PopupScale.Scale)
+				local rawPos, rawSize = ScreenRect(boxBtn)
+				local absPos = rawPos / sFactor
+				local absSize = rawSize / sFactor
+				local vp = GetRawViewport() / sFactor
+				local itemHeight = UserInputService.TouchEnabled and 22 or 19
+				local totalHeight = math.min(#options * itemHeight + 4, 170)
+
+				local py = absPos.Y + absSize.Y + 2
+				if py + totalHeight > vp.Y - 8 and (absPos.Y - totalHeight - 2) > 8 then
+					py = absPos.Y - totalHeight - 2
+				end
+
+				local pop = Create("Frame", {
+					Name = "CategoryDropdownMenu",
+					BackgroundColor3 = argon.Theme.ElementBg,
+					Position = UDim2.fromOffset(absPos.X, py),
+					Size = UDim2.fromOffset(absSize.X, totalHeight),
+					ZIndex = 530,
+					Parent = PopupOverlay,
+				})
+				catPopup = pop
+				ApplyCrispBorder(pop, "BorderInner", true)
+
+				local scroll = Create("ScrollingFrame", {
+					BackgroundTransparency = 1,
+					BorderSizePixel = 0,
+					Position = UDim2.fromOffset(2, 2),
+					Size = UDim2.new(1, -4, 1, -4),
+					CanvasSize = UDim2.fromOffset(0, #options * itemHeight),
+					ScrollBarThickness = 2,
+					ScrollBarImageColor3 = argon.Theme.Accent,
+					ZIndex = 531,
+					Parent = pop,
+				}, {
+					Create("UIListLayout", {
+						SortOrder = Enum.SortOrder.LayoutOrder,
+					}),
+				})
+
+				for idx, opt in ipairs(options) do
+					local isSelected = TabObj.ActiveCategory == opt
+					local optBtn = Create("TextButton", {
+						LayoutOrder = idx,
+						AutoButtonColor = false,
+						BackgroundColor3 = isSelected and argon.Theme.ElementHover or argon.Theme.ElementBg,
+						BorderSizePixel = 0,
+						Size = UDim2.new(1, 0, 0, itemHeight),
+						Font = argon.Font,
+						Text = "  " .. opt,
+						TextColor3 = isSelected and argon.Theme.Accent or argon.Theme.TextSecondary,
+						TextSize = 12,
+						TextTruncate = Enum.TextTruncate.AtEnd,
+						TextXAlignment = Enum.TextXAlignment.Left,
+						ZIndex = 532,
+						Parent = scroll,
+					})
+
+					optBtn.MouseEnter:Connect(function()
+						optBtn.BackgroundColor3 = argon.Theme.ElementHover
+					end)
+
+					optBtn.MouseLeave:Connect(function()
+						local activeNow = TabObj.ActiveCategory == opt
+						optBtn.BackgroundColor3 = activeNow and argon.Theme.ElementHover or argon.Theme.ElementBg
+					end)
+
+					optBtn.MouseButton1Click:Connect(function()
+						CloseAllPopups()
+						TabObj:SelectCategory(opt)
+					end)
+				end
+			end
+
+			TrackConnection(boxBtn.MouseButton1Click:Connect(OpenCatList))
+
+			TabObj.CategorySelector = {
+				SetText = function(_self: any, txt: string)
+					displayLbl.Text = txt
+				end,
+				SetLabel = function(_self: any, lbl: string)
+					titleLbl.Text = lbl
+				end,
+			}
+		end
+
+		function TabObj:SelectCategory(categoryName: string)
+			local target = self.Categories[categoryName]
+			if not target then
+				return
+			end
+			CloseAllPopups()
+			self.ActiveCategory = categoryName
+			if self.CategorySelector then
+				self.CategorySelector:SetText(categoryName)
+			end
+			for key, cat in pairs(self.Categories) do
+				local vis = (key == categoryName)
+				for _, sec in ipairs(cat.Sections) do
+					if sec.Instance and sec.Instance.Parent then
+						sec.Instance.Visible = vis
+					end
+				end
+			end
+			pageScroll.CanvasPosition = Vector2.zero
+		end
+
+		function TabObj:DeleteCategory(catOrName: any): boolean
+			local catName = type(catOrName) == "table" and catOrName.Name or tostring(catOrName)
+			local catObj = self.Categories[catName]
+			if not catObj then
+				return false
+			end
+			CloseAllPopups()
+			for _, sec in ipairs(catObj.Sections) do
+				if sec.Instance and sec.Instance.Parent then
+					sec.Instance:Destroy()
+				end
+			end
+			self.Categories[catName] = nil
+			local removedIdx = table.find(self.CategoryOrder, catName)
+			if removedIdx then
+				table.remove(self.CategoryOrder, removedIdx)
+			end
+			if self.ActiveCategory == catName then
+				self.ActiveCategory = nil
+				if #self.CategoryOrder > 0 then
+					local nextIdx = math.clamp(removedIdx or 1, 1, #self.CategoryOrder)
+					self:SelectCategory(self.CategoryOrder[nextIdx])
+				elseif self.CategorySelector then
+					self.CategorySelector:SetText("")
+				end
+			end
+			self:UpdateColumnLayout(self._singleColumn)
+			return true
+		end
+
+		TabObj.RemoveCategory = TabObj.DeleteCategory
+
+		function TabObj:AddCategory(categoryName: string, alwaysShowBar: boolean?)
+			if alwaysShowBar ~= nil then
+				self.AlwaysShowCategory = alwaysShowBar == true
+			end
+			if self.Categories[categoryName] then
+				self:UpdateColumnLayout(self._singleColumn)
+				return self.Categories[categoryName]
+			end
+
+			EnsureCategoryBar()
+
+			local CategoryObj = {
+				Name = categoryName,
+				Tab = self,
+				Sections = {} :: { any },
+			}
+
+			self.Categories[categoryName] = CategoryObj
+			table.insert(self.CategoryOrder, categoryName)
+
+			if not self.ActiveCategory then
+				self.ActiveCategory = categoryName
+				if self.CategorySelector then
+					self.CategorySelector:SetText(categoryName)
+				end
+			end
+
+			self:UpdateColumnLayout(self._singleColumn)
+
+			function CategoryObj:AddSection(secCfg: SectionConfig | string, sideArg: string?)
+				local sec = TabObj:AddSection(secCfg, sideArg)
+				sec.Instance.Visible = (TabObj.ActiveCategory == categoryName)
+				table.insert(self.Sections, sec)
+				return sec
+			end
+
+			CategoryObj.AddGroupbox = CategoryObj.AddSection
+
+			function CategoryObj:Select()
+				TabObj:SelectCategory(categoryName)
+			end
+
+			function CategoryObj:Delete(): boolean
+				return TabObj:DeleteCategory(categoryName)
+			end
+
+			CategoryObj.Remove = CategoryObj.Delete
+			CategoryObj.Destroy = CategoryObj.Delete
+
+			function CategoryObj:BuildDefaultSettings(sCfg: SettingsSectionConfig?)
+				local built = TabObj:BuildDefaultSettings(sCfg)
+				local vis = (TabObj.ActiveCategory == categoryName)
+				if built.Interface then
+					built.Interface.Instance.Visible = vis
+					table.insert(self.Sections, built.Interface)
+				end
+				if built.Configuration then
+					built.Configuration.Instance.Visible = vis
+					table.insert(self.Sections, built.Configuration)
+				end
+				if built.ImportExport then
+					built.ImportExport.Instance.Visible = vis
+					table.insert(self.Sections, built.ImportExport)
+				end
+				return built
+			end
+
+			return CategoryObj
+		end
+
 		function TabObj:BuildDefaultSettings(sCfg: SettingsSectionConfig?)
 			local cfg: SettingsSectionConfig = sCfg or {}
-			local includeInterface = cfg.IncludeInterface ~= false
-			local includeConfig    = cfg.IncludeConfig ~= false
+			local includeInterface   = cfg.IncludeInterface ~= false
+			local includeConfig      = cfg.IncludeConfig ~= false
+			local showImportExport   = (cfg.ConfigImportExport ~= false) and (cfg.ImportExport ~= false)
 
-			local showThemePreset  = cfg.ThemePreset ~= false
-			local showAccentColor  = cfg.AccentColor ~= false
-			local showNotifyPos    = cfg.NotificationPosition ~= false
-			local showUIScale      = cfg.UIScale ~= false
-			local showBannerToggle = cfg.InfoBannerToggle ~= false
-			local showBannerScale  = cfg.InfoBannerScale ~= false
-			local showMenuKey      = cfg.MenuKeybind ~= false
-			local showUnload       = cfg.UnloadButton ~= false
+			local showThemePreset    = cfg.ThemePreset ~= false
+			local showAccentColor    = cfg.AccentColor ~= false
+			local showNotifyPos      = cfg.NotificationPosition ~= false
+			local showUIScale        = cfg.UIScale ~= false
+			local showBannerToggle   = cfg.InfoBannerToggle ~= false
+			local showBannerScale    = cfg.InfoBannerScale ~= false
+			local showMenuKey        = cfg.MenuKeybind ~= false
+			local showUnload         = cfg.UnloadButton ~= false
 
 			local sections = {
 				Interface = nil :: any,
 				Configuration = nil :: any,
+				ImportExport = nil :: any,
 				Controls = {} :: { [string]: any },
 			}
 
@@ -4375,38 +4868,63 @@ function argon:CreateWindow(cfg: WindowConfig?)
 
 				if showUnload then
 					sections.Controls.UnloadButton = themeGroup:AddButton({
-						Name = "Unload interface",
-						Confirm = true,
+						Name = cfg.UnloadText or "Unload",
+						Confirm = cfg.UnloadConfirm ~= false,
 						Callback = function()
-							argon:Unload()
+							if type(cfg.UnloadCallback) == "function" then
+								cfg.UnloadCallback()
+							else
+								argon:Unload()
+							end
 						end,
 					})
 				end
 			end
 
 			if includeConfig then
-				local cfgGroup = self:AddSection(cfg.ConfigTitle or "Configuration", cfg.ConfigSide or "Right")
+				argon:LoadPreferences()
+				local cfgSide = cfg.ConfigSide or "Right"
+				local cfgGroup = self:AddSection(cfg.ConfigTitle or "Configuration", cfgSide)
 				sections.Configuration = cfgGroup
 
-				local profileName = "default"
+				local profileName = argon.ActiveConfig or "default"
+				local selectedProfile = profileName
+				local profileInput: any
 				local profileDrop: any
 
-				sections.Controls.ProfileName = cfgGroup:AddInput({
+				local function RefreshProfileList(targetSelection: string?)
+					local list = argon:ListConfigs()
+					profileDrop:SetOptions(list)
+					if targetSelection and table.find(list, targetSelection) then
+						selectedProfile = targetSelection
+						profileDrop:SetValue(targetSelection)
+					elseif #list > 0 then
+						selectedProfile = list[1]
+						profileDrop:SetValue(selectedProfile)
+					end
+				end
+
+				profileInput = cfgGroup:AddInput({
 					Name = "Profile name",
-					Default = "default",
+					Flag = "__argon_profile_name",
+					Default = profileName,
 					Placeholder = "enter config name",
 					Callback = function(txt)
 						profileName = txt
 					end,
 				})
+				sections.Controls.ProfileName = profileInput
 
 				profileDrop = cfgGroup:AddDropdown({
 					Name = "Saved profiles",
+					Flag = "__argon_saved_profiles",
 					Options = argon:ListConfigs(),
-					Default = "default",
+					Default = selectedProfile,
 					Callback = function(selected)
 						if type(selected) == "string" and selected ~= "" then
+							selectedProfile = selected
 							profileName = selected
+							profileInput:SetValue(selected)
 						end
 					end,
 				})
@@ -4415,10 +4933,14 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				sections.Controls.SaveButton = cfgGroup:AddButton({
 					Name = "Save config",
 					Callback = function()
-						local ok, err = argon:SaveConfig(profileName)
+						local target = (profileName ~= "" and profileName) or selectedProfile or "default"
+						local ok, err = argon:SaveConfig(target)
 						if ok then
-							profileDrop:SetOptions(argon:ListConfigs())
-							argon:Notify({ Title = "Configuration", Content = "Saved profile '" .. profileName .. "'." })
+							argon.ActiveConfig = target
+							argon._lastAutoSavedJSON = argon:GetConfigJSON()
+							argon:SavePreferences()
+							RefreshProfileList(target)
+							argon:Notify({ Title = "Configuration", Content = "Saved profile '" .. target .. "'." })
 						else
 							argon:Notify({ Title = "Config Error", Content = tostring(err), Color = argon.Theme.Danger })
 						end
@@ -4428,14 +4950,158 @@ function argon:CreateWindow(cfg: WindowConfig?)
 				sections.Controls.LoadButton = cfgGroup:AddButton({
 					Name = "Load config",
 					Callback = function()
-						local ok, err = argon:LoadConfig(profileName)
+						local target = (selectedProfile ~= "" and selectedProfile) or profileName or "default"
+						local ok, err = argon:LoadConfig(target)
 						if ok then
-							argon:Notify({ Title = "Configuration", Content = "Loaded profile '" .. profileName .. "'." })
+							argon.ActiveConfig = target
+							argon:SavePreferences()
+							argon:Notify({ Title = "Configuration", Content = "Loaded profile '" .. target .. "'." })
 						else
 							argon:Notify({ Title = "Config Error", Content = tostring(err), Color = argon.Theme.Danger })
 						end
 					end,
 				})
+
+				sections.Controls.RenameButton = cfgGroup:AddButton({
+					Name = "Rename selected",
+					Callback = function()
+						local ok, err = argon:RenameConfig(selectedProfile, profileName)
+						if ok then
+							RefreshProfileList(profileName)
+							argon:Notify({
+								Title = "Configuration",
+								Content = "Renamed '" .. tostring(selectedProfile) .. "' to '" .. tostring(profileName) .. "'.",
+							})
+						else
+							argon:Notify({ Title = "Config Error", Content = tostring(err), Color = argon.Theme.Danger })
+						end
+					end,
+				})
+
+				sections.Controls.DeleteButton = cfgGroup:AddButton({
+					Name = "Delete selected",
+					Confirm = true,
+					Callback = function()
+						local target = selectedProfile
+						local ok, err = argon:DeleteConfig(target)
+						if ok then
+							RefreshProfileList(nil)
+							argon:Notify({ Title = "Configuration", Content = "Deleted profile '" .. tostring(target) .. "'." })
+						else
+							argon:Notify({ Title = "Config Error", Content = tostring(err), Color = argon.Theme.Danger })
+						end
+					end,
+				})
+
+				sections.Controls.AutoSave = cfgGroup:AddToggle({
+					Name = "Config autosave",
+					Flag = "__argon_config_autosave",
+					Default = argon.AutoSave,
+					Callback = function(state)
+						argon.AutoSave = state
+						if state then
+							argon.ActiveConfig = (profileName ~= "" and profileName) or selectedProfile or "default"
+						end
+						argon:SavePreferences()
+					end,
+				})
+
+				sections.Controls.AutoLoad = cfgGroup:AddToggle({
+					Name = "Config autoload",
+					Flag = "__argon_config_autoload",
+					Default = argon.AutoLoad,
+					Callback = function(state)
+						argon.AutoLoad = state
+						if state then
+							argon.ActiveConfig = (selectedProfile ~= "" and selectedProfile) or profileName or "default"
+						end
+						argon:SavePreferences()
+					end,
+				})
+
+				local lastAutoSaveCheck = os.clock()
+				TrackConnection(RunService.Heartbeat:Connect(function()
+					if argon.Unloaded or not argon.AutoSave or not HasFileSystem then
+						return
+					end
+					local now = os.clock()
+					if now - lastAutoSaveCheck < 3 then
+						return
+					end
+					lastAutoSaveCheck = now
+					local curJSON = argon:GetConfigJSON()
+					if curJSON ~= argon._lastAutoSavedJSON then
+						local target = (argon.ActiveConfig ~= "" and argon.ActiveConfig) or profileName or "default"
+						local ok = argon:SaveConfig(target)
+						if ok then
+							argon._lastAutoSavedJSON = curJSON
+							argon:SavePreferences()
+						end
+					end
+				end))
+
+				if argon.AutoLoad and argon.ActiveConfig and argon.ActiveConfig ~= "" then
+					task.defer(function()
+						if not argon.Unloaded and HasFileSystem then
+							local ok = argon:LoadConfig(argon.ActiveConfig)
+							if ok then
+								RefreshProfileList(argon.ActiveConfig)
+								profileInput:SetValue(argon.ActiveConfig)
+							end
+						end
+					end)
+				end
+
+				if showImportExport then
+					local ioGroup = self:AddSection(
+						cfg.ImportExportTitle or "Import and export",
+						cfg.ImportExportSide or cfgSide
+					)
+					sections.ImportExport = ioGroup
+
+					local jsonText = ""
+					local jsonInput = ioGroup:AddInput({
+						Name = "Paste config JSON",
+						Flag = "__argon_import_json",
+						Default = "",
+						Placeholder = "{ ... }",
+						Callback = function(txt)
+							jsonText = txt
+						end,
+					})
+					sections.Controls.ConfigJSON = jsonInput
+
+					sections.Controls.ImportJSONButton = ioGroup:AddButton({
+						Name = "Load config JSON",
+						Callback = function()
+							local payload = (jsonText ~= "" and jsonText) or jsonInput:GetValue()
+							local ok, err = argon:LoadConfigJSON(payload)
+							if ok then
+								argon:Notify({ Title = "Configuration", Content = "Imported config JSON." })
+							else
+								argon:Notify({ Title = "Import Error", Content = tostring(err), Color = argon.Theme.Danger })
+							end
+						end,
+					})
+
+					sections.Controls.ExportJSONButton = ioGroup:AddButton({
+						Name = "Export config JSON",
+						Callback = function()
+							local copied, jsonOrErr = argon:ExportConfigToClipboard()
+							if copied then
+								argon:Notify({ Title = "Configuration", Content = "Exported config JSON to clipboard." })
+							else
+								jsonInput:SetValue(jsonOrErr)
+								jsonText = jsonOrErr
+								argon:Notify({
+									Title = "Configuration",
+									Content = "Clipboard unavailable; exported JSON placed in input box.",
+									Color = argon.Theme.Warning,
+								})
+							end
+						end,
+					})
+				end
 			end
 
 			return sections
