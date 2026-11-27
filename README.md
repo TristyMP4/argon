@@ -8,7 +8,7 @@ A clean, zero-dependency Luau interface library for Roblox featuring the `argon`
 - **Effortless multi-select dropdowns** — click or tap anywhere outside the popup, press `Esc`, scroll the page, or use the built-in `[All]`, `[Clear]`, and `[Done x]` action header inside multi-select lists.
 - **8x8 beveled checkboxes** with dynamic label width (reserving right-side space only when color swatches or keybind pills are actually attached).
 - **Sliders** featuring left/right `-` and `+` step buttons, a 5px beveled fill track, and an edge-clamped inline value readout anchored to the fill tip so `0%` and `100%` values never collide with `-` or `+`.
-- **Draggable Info Banner (`argon:CreateInfoBanner()` / `argon:CreateInfoBar()`)** — defined beveled banner with 2px top accent bar, bold primary window name by default (`BoldName = true`, toggleable via `InfoBanner:SetBoldName(bool)`), larger default readability (`TextSize = 14`), smooth scale adjustment (`InfoBanner:SetScale(scale)` / `argon:SetInfoBannerScale(scale)` + built-in `Info Banner Scale` slider in settings), its own independent `Subtext`, customizable item ordering (`Order`), info-banner-specific `Name` override (defaulting to the primary window's name), live `FPS` counter (default `true`, optional dynamic color via `ColorFPS = true`), live `Ping` readout (default `true`, with dynamic green/yellow/red coloring enabled by default via `ColorPing = true`), and a dynamic `Version` token (default `false`) that automatically tracks global `Version` / `getgenv().Version` / `_G.Version` overrides or falls back to `argon.Version`.
+- **Draggable Info Banner (`argon:CreateInfoBanner()` / `argon:CreateInfoBar()`)** — defined beveled banner with 2px top accent bar, bold primary window name by default (`BoldName = true`, toggleable via `InfoBanner:SetBoldName(bool)`), larger default readability (`TextSize = 14`), smooth scale adjustment (`InfoBanner:SetScale(scale)` / `argon:SetInfoBannerScale(scale)` + built-in `Info Banner Scale` slider in settings), its own independent `Subtext`, customizable item ordering (`Order`), info-banner-specific `Name` override (defaulting to the primary window's name), live `FPS` counter (default `true`, with dynamic green/yellow/red coloring enabled by default via `ColorFPS = true`), live `Ping` readout (default `true`, with dynamic green/yellow/red coloring enabled by default via `ColorPing = true`), and a dynamic `Version` token (default `false`) that automatically tracks global `Version` / `getgenv().Version` / `_G.Version` overrides or falls back to `argon.Version`.
 - **Modal message boxes, executor compatibility warnings, buttons, text inputs, theme presets, and JSON config persistence.**
 
 ---
@@ -413,7 +413,7 @@ Create a draggable, defined beveled info banner (`<b>argon</b> - developer - 224
 By default, items are ordered as **`{ "Name", "Subtext", "Version", "FPS", "Ping", "Time" }`**, placing `Subtext` second immediately after the primary window name (`Name`):
 - **Primary Window Name (`"Name"`, 1st by default, default `true`, bold by default via `BoldName = true`)** — automatically displays and tracks the primary window's `Title` in bold (`<b>...</b>`). You can toggle bolding via `BoldName = false` or `InfoBanner:SetBoldName(false)` (or globally via `argon:SetInfoBannerBoldName(false)`), and you can override the name **only for the info banner** (leaving the window title unchanged) by passing `Name = "..."` or calling `InfoBanner:SetName("...")` (pass `nil` or `""` to revert to tracking the window's title).
 - **Info Banner Subtext (`"Subtext"`, 2nd by default, default `true` when `Subtext` is provided)** — displays the info banner's own independent secondary text right after the primary name (e.g. `"BloxStrike"`, `"developer"`, `"uid: 11706232031"`, etc.).
-- **FPS (`"FPS"`, default `true`, dynamic color `ColorFPS` default `false`)** — live smoothed frame-rate readout (`224 fps`). Can optionally color itself green/amber/red based on high/low FPS when `ColorFPS = true` or `InfoBanner:SetColorFPS(true)` is set.
+- **FPS (`"FPS"`, default `true`, dynamic color `ColorFPS` default `true`)** — live smoothed frame-rate readout (`224 fps`) that automatically interpolates its color between green (`>= 60 fps`), amber (`~35 fps`), and red (`<= 18 fps`). Can be toggled via `ColorFPS = false` or `InfoBanner:SetColorFPS(false)`.
 - **Ping (`"Ping"`, default `true`, dynamic color `ColorPing` default `true`)** — live network data ping readout (`42ms`) that automatically interpolates its color between green (`<= 55ms`), amber (`~120ms`), and red (`>= 200ms`). Can be toggled via `ColorPing = false` or `InfoBanner:SetColorPing(false)`.
 - **Version (`"Version"`, default `false`)** — dynamically resolves the active version on every tick in this priority order:
   1. An explicit info-banner override set via `InfoBanner:SetVersion("2.0")` or `Version = "2.0"`.
@@ -424,13 +424,13 @@ By default, items are ordered as **`{ "Name", "Subtext", "Version", "FPS", "Ping
 - **Optional Extra Tokens** — `"Time"` (default `false`, e.g. `19:50:12`), plus any custom tokens added via `Items` or `InfoBanner:SetItem(key, valueOrFn)`.
 
 ```luau
--- Only Subtext is needed when using the defaults (ShowName = true, BoldName = true, ShowFPS = true, ColorFPS = false, ShowPing = true, ColorPing = true, ShowVersion = false):
+-- Only Subtext is needed when using the defaults (ShowName = true, BoldName = true, ShowFPS = true, ColorFPS = true, ShowPing = true, ColorPing = true, ShowVersion = false):
 local InfoBanner = argon:CreateInfoBanner({
 	Subtext   = "developer",
-	BoldName  = true,  -- default: true (renders primary window name in bold)
-	ColorPing = true,  -- default: true (colors ping green/amber/red based on latency)
-	ColorFPS  = false, -- default: false (set true to color FPS green/amber/red based on frame rate)
-	Scale     = 1.0,   -- optional initial scale (0.6 to 2.0)
+	BoldName  = true, -- default: true (renders primary window name in bold)
+	ColorPing = true, -- default: true (colors ping green/amber/red based on latency)
+	ColorFPS  = true, -- default: true (colors FPS green/amber/red based on frame rate)
+	Scale     = 1.0,  -- optional initial scale (0.6 to 2.0)
 })
 
 -- Toggle dynamic Ping / FPS coloring or bold primary name at runtime:

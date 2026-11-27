@@ -325,7 +325,7 @@ local argon = {
 	InfoBannerVisible    = true,
 	InfoBannerBoldName   = true,
 	InfoBannerColorPing  = true,
-	InfoBannerColorFPS   = false,
+	InfoBannerColorFPS   = true,
 	AutoScale            = true,
 	NotificationPosition = "TopRight" :: NotificationAnchor,
 	CheckExecutor        = true,
@@ -1582,7 +1582,7 @@ function argon:CreateInfoBar(cfg: InfoBarConfig?)
 	self.InfoBannerBoldName = boldName
 	local colorPing: boolean = if opts.ColorPing ~= nil then (opts.ColorPing == true) else (self.InfoBannerColorPing ~= false)
 	self.InfoBannerColorPing = colorPing
-	local colorFPS: boolean = if opts.ColorFPS ~= nil then (opts.ColorFPS == true) else (self.InfoBannerColorFPS == true)
+	local colorFPS: boolean = if opts.ColorFPS ~= nil then (opts.ColorFPS == true) else (self.InfoBannerColorFPS ~= false)
 	self.InfoBannerColorFPS = colorFPS
 	local bannerScaleValue: number = math.clamp(opts.Scale or self.InfoBannerScale or 1, 0.6, 2.0)
 	if opts.Scale then
